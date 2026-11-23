@@ -1,3 +1,4 @@
+import { favouriteCategoryIdSet, matchingCategoryRows } from "@/lib/category-favourites";
 import { SAVED_DETAILS_TTL } from "@/lib/device-cache";
 import { useGetCategories, useGetItems, useGetSchedules, useGetPlayback } from "@/lib/device-provider";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -492,7 +493,12 @@ function TvLive() {
 
   const toggleCategoryFavorite = (category: { id: string; name: string }) => {
     if (!activeId) return;
-    const starred = isFavorite(favorites.data, activeId, "live_category", category.id);
+    const starred = favouriteCategoryIds.has(category.id);
+    if (starred) {
+      for (const row of matchingCategoryRows(favorites.data, activeId, category)) toggleFavorite.mutate({ playlistId: row.playlistId, itemKind: "live_category", itemId: row.itemId, title: row.title, logoUrl: null });
+      toast.success(`Removed ${category.name} from favourite categories`);
+      return;
+    }
     toggleFavorite.mutate(
       { playlistId: activeId, itemKind: "live_category", itemId: category.id, title: category.name, logoUrl: null },
       { onSuccess: () => toast.success(starred ? `Removed ${category.name} from favourite categories` : `Added ${category.name} to favourite categories`) },
@@ -501,8 +507,8 @@ function TvLive() {
 
   // Favourite categories pin to the top of the rail, A–Z; the rest follow.
   const favouriteCategoryIds = useMemo(
-    () => new Set((favorites.data ?? []).filter((row) => row.playlistId === activeId && row.itemKind === "live_category").map((row) => row.itemId)),
-    [favorites.data, activeId],
+    () => favouriteCategoryIdSet(favorites.data, activeId, categories.data),
+    [favorites.data, activeId, categories.data],
   );
   const favouriteCategories = useMemo(
     () => (categories.data ?? []).filter((category) => favouriteCategoryIds.has(category.id)).sort((a, b) => compareTitles(a.name, b.name)),
@@ -572,8 +578,10 @@ function TvLive() {
   const exitFullscreen = () => {
     debugLog("guide", "Leaving full screen", { channel: lastChannel.current });
     trace("Guide: leaving full screen");
+    const stoppedAt = performance.now();
     setFullscreen(false);
     restoreChannelFocus();
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => debugLog("guide", "Back from channel: list visible", { ms: Math.round(performance.now() - stoppedAt) })));
     trace("Guide: full screen closed, restoring selection");
   };
 

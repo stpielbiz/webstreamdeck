@@ -1,3 +1,4 @@
+import { favouriteCategoryIdSet, matchingCategoryRows } from "@/lib/category-favourites";
 import { useGetCategories, useGetItems, useGetNowNext, useGetPlayback } from "@/lib/device-provider";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -267,7 +268,12 @@ function LivePage() {
 
   const toggleCategoryFavorite = (category: { id: string; name: string }) => {
     if (!activeId) return;
-    const starred = isFavorite(favorites.data, activeId, "live_category", category.id);
+    const starred = favouriteCategoryIds.has(category.id);
+    if (starred) {
+      for (const row of matchingCategoryRows(favorites.data, activeId, category)) toggle.mutate({ playlistId: row.playlistId, itemKind: "live_category", itemId: row.itemId, title: row.title, logoUrl: null });
+      toast.success(`Removed ${category.name} from favourite categories`);
+      return;
+    }
     toggle.mutate(
       { playlistId: activeId, itemKind: "live_category", itemId: category.id, title: category.name, logoUrl: null },
       { onSuccess: () => toast.success(starred ? `Removed ${category.name} from favourite categories` : `Added ${category.name} to favourite categories`) },
@@ -276,8 +282,8 @@ function LivePage() {
 
   // Favourite categories pin to the top of the chooser, A–Z; the rest follow.
   const favouriteCategoryIds = useMemo(
-    () => new Set((favorites.data ?? []).filter((row) => row.playlistId === activeId && row.itemKind === "live_category").map((row) => row.itemId)),
-    [favorites.data, activeId],
+    () => favouriteCategoryIdSet(favorites.data, activeId, categories.data),
+    [favorites.data, activeId, categories.data],
   );
   const favouriteCategories = useMemo(
     () => (categories.data ?? []).filter((category) => favouriteCategoryIds.has(category.id)).sort((a, b) => compareTitles(a.name, b.name)),

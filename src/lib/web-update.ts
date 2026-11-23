@@ -16,6 +16,12 @@ export function busyWithForm(doc: Document = document) {
   return !!doc.querySelector("[data-unsaved-form]");
 }
 
+/** Only reload on a home screen: on Fire TV the native player has no <video>
+ *  in the page, so returning from a channel looked "idle" and reloaded Live TV. */
+export function safeToReloadAt(pathname: string) {
+  return ["/", "/tv", "/tv/", "/dashboard"].includes(pathname);
+}
+
 /**
  * Detects a newly published website version (e.g. after the Fire TV app wakes
  * from sleep) and reloads the page when nothing is playing and no form is open.
@@ -34,16 +40,19 @@ export function useWebUpdateWatcher() {
           if (next && next !== current) pending = true;
         }
       } catch { /* offline */ }
-      if (pending && !playing() && !busyWithForm()) window.location.reload();
+      if (pending && safeToReloadAt(window.location.pathname) && !playing() && !busyWithForm()) window.location.reload();
     };
     const onVisible = () => { if (!document.hidden) void check(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     const interval = window.setInterval(check, 10 * 60_000);
+    // Catch up on a waiting update once the user is back on a home screen.
+    const homeCheck = window.setInterval(() => { if (pending) void check(); }, 30_000);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
       window.clearInterval(interval);
+      window.clearInterval(homeCheck);
     };
   }, []);
 }
