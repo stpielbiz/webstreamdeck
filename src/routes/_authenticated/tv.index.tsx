@@ -25,6 +25,7 @@ import { adminRefreshTitles } from "@/lib/metadata.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { SubscriptionBanner } from "@/components/subscription-banner";
 import { FullUpdateCard } from "@/components/full-update-card";
+import { LiveNowShelf } from "@/components/live-now-shelf";
 import { useAccountAccess } from "@/lib/account-access";
 
 export const Route = createFileRoute("/_authenticated/tv/")({
@@ -132,6 +133,7 @@ function TvHome() {
               {!expired && <>
               {!activeId && <HomeMessage title="No playlist yet" body="Add a playlist to see your channels, movies and shows here." to="/playlists" action="Add playlist" />}
               {sync.running && sync.firstLoad && <p role="status" className="text-xs text-muted-foreground">{sync.total ? `Preparing your library… TV guide ${sync.done}/${sync.total} channels` : "Preparing your library…"}</p>}
+              {activeId && <LiveNowShelf playlistId={activeId} />}
               <HomeShelf title="Continue watching" empty="Nothing to resume yet.">
                 {resume.slice(0, 20).map((row, index) => (
                   <HomeTile

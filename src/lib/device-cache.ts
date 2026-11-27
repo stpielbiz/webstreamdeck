@@ -28,6 +28,7 @@ const PERSISTED = new Set([
   "movie",
   "series",
   "title-metadata-one",
+  "live-now",
 ]);
 
 /** Large values: saving them is expensive, so it is batched and deferred. */

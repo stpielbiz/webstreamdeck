@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { GameInfo } from "@/lib/channel-suggest";
+import { pickLiveGames, type LiveGame } from "@/lib/live-now";
 import { SPORTS_LEAGUES, periodLabel, type ScheduledGame, type ScoringPlay } from "@/lib/sports-leagues";
 
 const LEAGUES: [string, string][] = [
@@ -122,7 +123,10 @@ const scheduleCache = new Map<string, { at: number; value: Record<string, Schedu
 /** Today's (and early tomorrow's) games for the picked leagues, with broadcasters. */
 export const getLeagueSchedule = createServerFn({ method: "GET" })
   .inputValidator((input: { leagues: string[] }) => ({ leagues: (input?.leagues ?? []).filter((k) => SPORTS_LEAGUES.some((l) => l.key === k)).slice(0, 20) }))
-  .handler(async ({ data }): Promise<Record<string, ScheduledGame[]>> => {
+  .handler(async ({ data }): Promise<Record<string, ScheduledGame[]>> => leagueSchedule(data.leagues));
+
+async function leagueSchedule(leagues: string[]): Promise<Record<string, ScheduledGame[]>> {
+    const data = { leagues };
     const cacheKey = [...data.leagues].sort().join(",");
     const hit = scheduleCache.get(`v5:${cacheKey}`);
     if (hit && Date.now() - hit.at < 5 * 60_000) return hit.value;
@@ -159,6 +163,22 @@ export const getLeagueSchedule = createServerFn({ method: "GET" })
     }));
     scheduleCache.set(`v5:${cacheKey}`, { at: Date.now(), value: out });
     return out;
+}
+
+const liveNowCache = new Map<string, { at: number; value: LiveGame[] }>();
+
+/** Home "Live on TV": games on now or starting soon across every league, cached 3 minutes. */
+export const getLiveNow = createServerFn({ method: "GET" })
+  .inputValidator((input: { preferred?: string[] }) => ({ preferred: (input?.preferred ?? []).filter((k) => SPORTS_LEAGUES.some((l) => l.key === k)).slice(0, 20) }))
+  .handler(async ({ data }): Promise<LiveGame[]> => {
+    const key = [...data.preferred].sort().join(",");
+    const hit = liveNowCache.get(key);
+    if (hit && Date.now() - hit.at < 3 * 60_000) return hit.value;
+    const all = await leagueSchedule(SPORTS_LEAGUES.map((l) => l.key));
+    const games = Object.entries(all).flatMap(([league, list]) => list.map((g) => ({ ...g, league })));
+    const value = pickLiveGames(games, Date.now(), data.preferred);
+    liveNowCache.set(key, { at: Date.now(), value });
+    return value;
   });
 
 const summaryCache = new Map<string, { at: number; value: { plays: ScoringPlay[] } }>();
