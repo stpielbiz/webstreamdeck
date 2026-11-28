@@ -42,7 +42,11 @@ export function LiveNowShelf({ playlistId }: { playlistId: string }) {
   }, [favorites, recents, guide, playlistId]);
   const [picking, setPicking] = useState<{ game: LiveGame; picks: CatalogItem[] } | null>(null);
 
-  const play = (id: string) => void navigate({ to: "/tv/live", search: { channel: id } });
+  const play = (id: string) => {
+    // Close the picker first so its focus trap is gone before Live TV opens.
+    setPicking(null);
+    requestAnimationFrame(() => void navigate({ to: "/tv/live", search: { channel: id } }));
+  };
   const openGame = async (game: LiveGame) => {
     // Channel matching runs only now, never while Home loads.
     const channels = await queryClient.ensureQueryData({

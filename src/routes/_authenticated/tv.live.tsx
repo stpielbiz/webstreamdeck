@@ -309,7 +309,7 @@ function TvLive() {
     if (!channel || channels.length === 0) return;
     const initial = channels.find((item) => item.id === channel);
     if (!initial) return;
-    setLimit((value) => Math.max(value, channels.indexOf(initial) + PAGE_SIZE));
+    // Never grow the list down to a deep channel: building 1,000+ rows froze Fire Sticks.
     // Opened from favourites: start the channel straight away instead of
     // only focusing its row, then drop the parameter so Back or a refresh
     // doesn't restart playback.
