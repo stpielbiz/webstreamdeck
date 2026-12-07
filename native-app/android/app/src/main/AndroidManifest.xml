@@ -18,6 +18,7 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <package android:name="org.videolan.vlc" />
     </queries>
 
     <application

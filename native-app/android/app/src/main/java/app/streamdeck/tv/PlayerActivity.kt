@@ -47,6 +47,7 @@ class PlayerActivity : Activity() {
     }
 
     companion object {
+        private const val VLC_REQUEST = 4711
         const val EXTRA_URL = "url"
         const val EXTRA_TITLE = "title"
         const val EXTRA_LIVE = "live"
@@ -266,12 +267,76 @@ class PlayerActivity : Activity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (!live && VlcFallback.isFormatError(error)) {
+                    NativeLog.add("Player can't open this file (${error.errorCodeName}); offering VLC")
+                    VlcFallback.remember(this@PlayerActivity, candidates.first())
+                    showVlcFallback()
+                    return
+                }
                 scheduleReconnect(error.errorCodeName)
             }
         })
 
-        load(candidates.first(), if (!live && startSeconds > 5) (startSeconds * 1000).toLong() else 0)
+        vlcRoot = root
+        resumeMs = if (!live && startSeconds > 5) (startSeconds * 1000).toLong() else 0
+        if (!live && VlcFallback.needsVlc(this, candidates.first())) {
+            // This file failed in our player before; go straight to VLC.
+            showVlcFallback()
+            return
+        }
+        load(candidates.first(), resumeMs)
         playerView.requestFocus()
+    }
+
+    private lateinit var vlcRoot: FrameLayout
+    private var resumeMs = 0L
+    private var vlcShown = false
+
+    /** Our player can't decode this file (e.g. compressed MKV subtitles): hand it to VLC. */
+    private fun showVlcFallback() {
+        if (vlcShown || closing) return
+        vlcShown = true
+        handler.removeCallbacks(reconnectRunnable)
+        reconnectPending = false
+        reconnectLabel.visibility = View.GONE
+        val position = if (::player.isInitialized && player.currentPosition > 5_000) player.currentPosition else maxOf(resumeMs, lastKnownPositionMs)
+        resumeMs = position
+        if (::player.isInitialized) player.stop()
+        playerView.useController = false
+        VlcFallback.show(this, vlcRoot, handler, currentTitle,
+            onLaunch = { launchVlc(position) },
+            onClose = { closeFromFallback() })
+    }
+
+    private fun launchVlc(positionMs: Long) {
+        try {
+            startActivityForResult(VlcFallback.playIntent(candidates.first(), currentTitle, positionMs), VLC_REQUEST)
+            NativeLog.add("Opened in VLC at ${positionMs / 1000}s")
+        } catch (e: Exception) {
+            NativeLog.add("VLC launch failed: ${e.message}")
+            Toast.makeText(this, "Couldn't open VLC.", Toast.LENGTH_LONG).show()
+            closeFromFallback()
+        }
+    }
+
+    private fun closeFromFallback() {
+        closing = true
+        notifyClosed()
+        finish()
+    }
+
+    @Deprecated("Activity result API is fine for a single external player call")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != VLC_REQUEST) return
+        // Best effort: VLC sometimes reports where playback stopped.
+        val pos = data?.getLongExtra("extra_position", -1L) ?: -1L
+        val dur = data?.getLongExtra("extra_duration", -1L) ?: -1L
+        if (pos > 5_000) {
+            NativeLog.add("VLC returned at ${pos / 1000}s")
+            listener?.onProgress(pos / 1000.0, if (dur > 0) dur / 1000.0 else 0.0)
+        }
+        closeFromFallback()
     }
 
     private fun load(url: String, startMs: Long) {
@@ -467,7 +532,7 @@ class PlayerActivity : Activity() {
                 if (::player.isInitialized && !live) {
                     NativeLog.add("Back pressed at ${player.currentPosition / 1000}s of ${player.duration / 1000}s${if (pendingStartMs > 0) " (resume jump still pending)" else ""}")
                 }
-                reportProgress()
+                if (!vlcShown) reportProgress()
                 if (::player.isInitialized) player.pause()
                 notifyClosed()
                 finish()
@@ -511,7 +576,7 @@ class PlayerActivity : Activity() {
         super.onStart()
         handler.post(progressTick)
         handler.postDelayed(watchdog, 3_000)
-        if (::player.isInitialized && !closing) player.playWhenReady = true
+        if (::player.isInitialized && !closing && !vlcShown) player.playWhenReady = true
     }
 
     override fun onStop() {
@@ -519,7 +584,7 @@ class PlayerActivity : Activity() {
         handler.removeCallbacks(watchdog)
         handler.removeCallbacks(reconnectRunnable)
         reconnectPending = false
-        reportProgress()
+        if (!vlcShown) reportProgress()
         if (::player.isInitialized) player.pause()
         super.onStop()
     }
