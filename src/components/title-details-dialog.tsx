@@ -147,10 +147,12 @@ function TitleDetailsContent({
   const detailGenres = selectedMetadata?.genres?.length ? selectedMetadata.genres : details?.genre ? [details.genre] : [];
   const detailYear = selectedMetadata?.year || year;
   const variantIds = new Set(availableVariants.map((variant) => variant.item.id));
-  const selectedProgress = (progress.data ?? []).find((row) => row.playlistId === activeId && (variantIds.has(row.itemId) || (row.seriesId ? variantIds.has(row.seriesId) : false) || mediaMatchKey(row.title) === mediaMatchKey(name ?? "")) && !row.completed);
+  const selectedProgress = (progress.data ?? []).filter((row) => (row.playlistId === activeId || (syncPlaylists && !row.external)) && (row.playlistId === activeId ? variantIds.has(row.itemId) || (row.seriesId ? variantIds.has(row.seriesId) : false) || mediaMatchKey(row.title) === mediaMatchKey(name ?? "") : kind === "movie" && mediaMatchKey(row.title) === mediaMatchKey(name ?? ""))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).find((row, index) => index === 0 && !row.completed);
   const selectedFavorite = availableVariants.some((variant) => isFavorite(favorites.data, activeId, kind, variant.item.id));
   const variantResume = mediaId ? (progress.data ?? []).find((row) => row.playlistId === activeId && !row.completed && (row.itemId === mediaId || (kind === "movie" && variantIds.has(row.itemId)) || (kind === "series" && row.seriesId != null && variantIds.has(row.seriesId) && row.season === episode?.season && row.episode === episode?.episode))) : undefined;
-  const resumeRow = variantResume ?? (mediaId ? findResume(progress.data, activeId, { itemId: mediaId, title, season: kind === "movie" ? null : episode?.season, episode: kind === "movie" ? null : episode?.episode }, syncPlaylists) : undefined);
+  const syncedResume = mediaId ? findResume(progress.data, activeId, { itemId: mediaId, title, season: kind === "movie" ? null : episode?.season, episode: kind === "movie" ? null : episode?.episode }, syncPlaylists) : undefined;
+  // The most recently saved spot wins, whichever version or playlist it came from.
+  const resumeRow = [variantResume, syncedResume].filter((row) => !!row).sort((a, b) => b!.updatedAt.localeCompare(a!.updatedAt))[0];
   const resumeAt = resumeRow && !resumeRow.completed ? resumeRow.positionSeconds : 0;
 
   const close = () => {

@@ -38,9 +38,13 @@ export function useTvScreenSize() {
 /** Show name of an episode progress title ("Show — S1E2 …" → "Show"). */
 const showName = (title: string) => title.replace(/\s+[—-]\s+S\d+.*$/i, "");
 
+/** Newest saved row first (ISO timestamps sort as text). */
+const newestFirst = (a: ProgressRow, b: ProgressRow) => b.updatedAt.localeCompare(a.updatedAt);
+
 /**
- * Resume point for a title. Exact playlist/item match first; with playlist
- * sync on, falls back to the same title watched on another playlist.
+ * Resume point for a title: the most recently saved matching row. With
+ * playlist sync on, the same title on any playlist counts, so an older stop
+ * on this playlist never beats a newer one watched elsewhere.
  */
 export function findResume(
   rows: ProgressRow[] | undefined,
@@ -48,23 +52,23 @@ export function findResume(
   target: { itemId: string; title?: string | null | undefined; season?: number | null | undefined; episode?: number | null | undefined },
   sync: boolean,
 ): ProgressRow | undefined {
-  const list = rows ?? [];
-  const exact = list.find((row) => row.playlistId === activeId && row.itemId === target.itemId);
-  if (exact || !sync || !target.title) return exact;
-  const key = normTitle(target.title);
-  if (!key) return undefined;
-  return list.find((row) =>
-    row.playlistId !== activeId
-    && !row.external
-    && normTitle(row.title) === key
-    && (target.season == null || row.season === target.season)
-    && (target.episode == null || row.episode === target.episode),
-  );
+  const key = sync && target.title ? normTitle(target.title) : "";
+  return (rows ?? [])
+    .filter((row) =>
+      (row.playlistId === activeId && row.itemId === target.itemId)
+      || (!!key
+        && !row.external
+        && normTitle(row.title) === key
+        && (target.season == null || row.season === target.season)
+        && (target.episode == null || row.episode === target.episode)),
+    )
+    .sort(newestFirst)[0];
 }
 
 /**
- * Continue-watching rows for the active playlist. With sync on, rows from
- * other playlists are remapped to the same title in the active playlist and
+ * Continue-watching rows for the active playlist, one per movie or show,
+ * keeping the most recently watched copy. With sync on, rows from other
+ * playlists are remapped to the same title in the active playlist and
  * dropped when that playlist doesn't carry it.
  */
 export function syncedResumeRows(
@@ -78,23 +82,32 @@ export function syncedResumeRows(
   if (!sync) return own;
   const movieIndex = new Map((movies ?? []).map((item) => [normTitle(item.name), item.id]));
   const showIndex = new Map((shows ?? []).map((item) => [normTitle(item.name), item.id]));
-  const seen = new Set(own.map((row) => (row.itemKind === "episode" ? `s:${normTitle(showName(row.title))}` : `m:${normTitle(row.title)}`)));
-  const out = [...own];
-  for (const row of rows ?? []) {
-    if (row.playlistId === activeId || row.external) continue;
+  const keyOf = (row: ProgressRow) => (row.itemKind === "episode" ? `s:${normTitle(showName(row.title))}` : `m:${normTitle(row.title)}`);
+  const ownByKey = new Map<string, ProgressRow>();
+  for (const row of own) if (!ownByKey.has(keyOf(row))) ownByKey.set(keyOf(row), row);
+  const seen = new Set<string>();
+  const out: ProgressRow[] = [];
+  for (const row of [...(rows ?? [])].sort(newestFirst)) {
+    if (row.playlistId !== activeId && row.external) continue;
+    const key = keyOf(row);
+    if (seen.has(key)) continue;
+    if (row.playlistId === activeId) {
+      seen.add(key);
+      out.push(row);
+      continue;
+    }
+    const mine = ownByKey.get(key);
     if (row.itemKind === "movie") {
-      const key = normTitle(row.title);
-      const id = movieIndex.get(key);
-      if (!id || seen.has(`m:${key}`)) continue;
-      seen.add(`m:${key}`);
+      const id = mine?.itemId ?? movieIndex.get(normTitle(row.title));
+      if (!id) continue;
+      seen.add(key);
       out.push({ ...row, playlistId: activeId ?? row.playlistId, itemId: id });
     } else if (row.itemKind === "episode") {
-      const key = normTitle(showName(row.title));
-      const id = showIndex.get(key);
-      if (!id || seen.has(`s:${key}`)) continue;
-      seen.add(`s:${key}`);
+      const id = mine?.seriesId ?? showIndex.get(normTitle(showName(row.title)));
+      if (!id) continue;
+      seen.add(key);
       out.push({ ...row, playlistId: activeId ?? row.playlistId, seriesId: id });
     }
   }
-  return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return out.sort(newestFirst);
 }
