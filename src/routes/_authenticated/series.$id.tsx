@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { selectResumeEpisode } from "@/lib/resume-episode";
 import { nextEpisode } from "@/lib/next-episode";
+import { findResume, useSyncPlaylists } from "@/lib/playlist-sync";
 import {
   isFavorite,
   useFavorites,
@@ -56,6 +57,7 @@ function SeriesDetail() {
   const favorites = useFavorites();
   const toggle = useToggleFavorite();
   const progress = useProgress();
+  const syncPlaylists = useSyncPlaylists();
   const saveProgress = useSaveProgress();
 
   const series = useQuery({
@@ -175,9 +177,9 @@ function SeriesDetail() {
             title={`${show.name} — S${current.season} E${current.episode} ${current.title}`}
             poster={current.image ?? show.image}
             startPosition={
-              (progress.data ?? []).find(
-                (row) => row.playlistId === activeId && row.itemId === current.id,
-              )?.positionSeconds ?? 0
+              ((r) => (r && !r.completed ? r.positionSeconds : 0))(
+                findResume(progress.data, activeId, { itemId: current.id, title: current.title, season: current.season, episode: current.episode }, syncPlaylists),
+              )
             }
             onExternalLaunch={() =>
               activeId &&

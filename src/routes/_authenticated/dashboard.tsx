@@ -1,5 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { withUpNext } from "@/lib/next-episode";
+import { syncedResumeRows, useSyncPlaylists } from "@/lib/playlist-sync";
+import { useQueryClient } from "@tanstack/react-query";
+import type { CatalogItem } from "@/lib/iptv-types";
 import { Tv } from "lucide-react";
 
 import { SubscriptionBanner } from "@/components/subscription-banner";
@@ -39,6 +42,8 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 function Dashboard() {
   const { playlists, activeId, active, isLoading } = usePlaylists();
   const progress = useProgress();
+  const syncPlaylists = useSyncPlaylists();
+  const queryClient = useQueryClient();
   const favorites = useFavorites();
   const toggleFavorite = useToggleFavorite();
   const clearProgress = useClearProgress();
@@ -76,11 +81,11 @@ function Dashboard() {
     );
   }
 
-  const resumable = withUpNext(
-    [...(progress.data ?? [])]
-      .filter((row) => row.playlistId === activeId)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-  );
+  const resumable = withUpNext(syncedResumeRows(
+    progress.data, activeId, syncPlaylists,
+    queryClient.getQueryData<CatalogItem[]>(["system-catalogue", activeId, "movie"]),
+    queryClient.getQueryData<CatalogItem[]>(["system-catalogue", activeId, "series"]),
+  ));
 
   return (
     <div className="space-y-10 p-6">
