@@ -1,3 +1,4 @@
+import { SAVED_DETAILS_TTL } from "@/lib/device-cache";
 import { favouriteCategoryIdSet, matchingCategoryRows } from "@/lib/category-favourites";
 import { useGetCategories, useGetItems, useGetNowNext, useGetPlayback } from "@/lib/device-provider";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -195,7 +196,7 @@ function LivePage() {
     queryKey: ["categories", activeId, "live"],
     queryFn: () => fetchCategories({ data: { playlistId: activeId!, kind: "live" } }),
     enabled: !!activeId,
-    staleTime: 10 * 60_000,
+    staleTime: SAVED_DETAILS_TTL,
   });
 
   const channels = useQuery({
@@ -210,7 +211,7 @@ function LivePage() {
         },
       }),
     enabled: !!activeId,
-    staleTime: 5 * 60_000,
+    staleTime: SAVED_DETAILS_TTL,
   });
 
   const visible = useMemo(

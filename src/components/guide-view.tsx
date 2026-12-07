@@ -1,3 +1,4 @@
+import { SAVED_DETAILS_TTL } from "@/lib/device-cache";
 import { useGetCategories, useGetItems, useGetSchedule, useGetNowNext } from "@/lib/device-provider";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -32,11 +33,11 @@ export function GuideView({ tv = false }: { tv?: boolean }) {
   const categories = useQuery({ queryKey: ["categories", activeId, "live"], queryFn: () => {
     if (!activeId) throw new Error("No active playlist");
     return fetchCategories({ data: { playlistId: activeId, kind: "live" } });
-  }, enabled: !!activeId, staleTime: 10 * 60_000 });
+  }, enabled: !!activeId, staleTime: SAVED_DETAILS_TTL });
   const channels = useQuery({ queryKey: ["items", activeId, "live", categoryId ?? "all", ""], queryFn: () => {
     if (!activeId) throw new Error("No active playlist");
     return fetchItems({ data: { playlistId: activeId, kind: "live", categoryId } });
-  }, enabled: !!activeId, staleTime: 5 * 60_000 });
+  }, enabled: !!activeId, staleTime: SAVED_DETAILS_TTL });
   const visible = useMemo(() => (channels.data ?? []).slice(0, 40), [channels.data]);
   const epg = useQuery({ queryKey: ["nownext", activeId, visible.map((item) => item.id).join(",")], queryFn: () => {
     if (!activeId) throw new Error("No active playlist");

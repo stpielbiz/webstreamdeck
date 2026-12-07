@@ -38,3 +38,4 @@
 - Auth guard trusts the local session and signs out only on a clear server rejection; the Fire TV app keeps a private sign-in backup (`session-keeper.ts`) — network blips were forcing re-pairing.
 - TV Home "Live on TV" row: games come from one cached `getLiveNow` server call, shows from the saved guide for favourite/recent channels, and channel matching runs only when a card is opened — keeps Home light on Fire Stick.
 - Waking after 30+ min away never reloads the page: the Fire TV app calls `__streamDeckWokeAfter`, `wake-refresh.ts` returns to Home and refetches active queries; new site versions only show "New version ready" — reloads blanked the screen for 5–10 s.
+- Saved provider lists (catalogues, categories, channel lists, metadata) use `SAVED_DETAILS_TTL` everywhere they are queried, since a shorter staleTime on any shared key refetches for all; league schedules refresh by `scheduleRefreshMs` (fast only while games are live).

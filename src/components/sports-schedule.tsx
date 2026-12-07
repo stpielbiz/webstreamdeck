@@ -1,3 +1,4 @@
+import { scheduleRefreshMs, SCHEDULE_QUIET_MS } from "@/lib/live-now";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -51,9 +52,9 @@ export function useLeagueSchedule(keys: string[]) {
     initialData: stored?.data,
     initialDataUpdatedAt: () => stored?.at,
     // Keep today's games on screen; refresh quietly in the background for live scores.
-    staleTime: 5 * 60_000,
+    staleTime: SCHEDULE_QUIET_MS,
     gcTime: Infinity,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: (query) => scheduleRefreshMs(query.state.data, Date.now()),
   });
 }
 

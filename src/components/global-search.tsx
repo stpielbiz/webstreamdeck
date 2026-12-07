@@ -1,3 +1,4 @@
+import { SAVED_DETAILS_TTL } from "@/lib/device-cache";
 import { useGetItems } from "@/lib/device-provider";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -48,8 +49,8 @@ export function GlobalSearch() {
     queryKey: [key, activeId, kind],
     queryFn: () => fetchItems({ data: { playlistId: activeId ?? "", kind } }),
     enabled,
-    staleTime: 30 * 60_000,
-    gcTime: 60 * 60_000,
+    staleTime: SAVED_DETAILS_TTL,
+    gcTime: SAVED_DETAILS_TTL,
   });
   // Same saved list Live TV and the library sync use — one copy of every channel, not two.
   const live = useQuery({
@@ -57,7 +58,7 @@ export function GlobalSearch() {
     queryFn: () => fetchItems({ data: { playlistId: activeId ?? "", kind: "live" } }),
     enabled,
     staleTime: Infinity,
-    gcTime: 60 * 60_000,
+    gcTime: SAVED_DETAILS_TTL,
   });
   const movies = useQuery(opts("movie", "system-catalogue"));
   const shows = useQuery(opts("series", "system-catalogue"));

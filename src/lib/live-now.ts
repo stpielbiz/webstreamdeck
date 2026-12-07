@@ -25,3 +25,15 @@ export function nowOnChannels(guide: GuideLike | undefined, channelIds: string[]
   }
   return out;
 }
+
+export const SCHEDULE_LIVE_MS = 2 * 60_000;
+export const SCHEDULE_QUIET_MS = 30 * 60_000;
+/** Saved league games refresh quickly only while a game is on or about to start; otherwise rarely. */
+export function scheduleRefreshMs(data: Record<string, { state: string; startsAt: string }[]> | undefined, now: number): number {
+  for (const games of Object.values(data ?? {})) for (const g of games) {
+    if (g.state === "in") return SCHEDULE_LIVE_MS;
+    const t = Date.parse(g.startsAt);
+    if (g.state === "pre" && t - now <= STARTING_SOON_MS && t - now > -STARTING_SOON_MS) return SCHEDULE_LIVE_MS;
+  }
+  return SCHEDULE_QUIET_MS;
+}

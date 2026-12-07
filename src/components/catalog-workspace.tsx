@@ -116,16 +116,16 @@ export function CatalogWorkspace({ kind, tv = false }: { kind: Kind; tv?: boolea
       return fetchItems({ data: { playlistId: activeId ?? "", kind } });
     },
     enabled: !!activeId,
-    staleTime: 30 * 60_000,
-    gcTime: 60 * 60_000,
+    staleTime: SAVED_DETAILS_TTL,
+    gcTime: SAVED_DETAILS_TTL,
   });
   const names = useMemo(() => (catalogue.data ?? []).map((item) => item.name), [catalogue.data]);
   const metadata = useQuery({
-    queryKey: ["cached-title-metadata", activeId, kind],
+    queryKey: ["cached-title-metadata", activeId, kind, names.length],
     queryFn: async () => {
       dropCache(`metadata:${activeId}:${kind}`);
       // Delta: keep saved links for current titles, look up only titles without details.
-      const previous = queryClient.getQueryData<Awaited<ReturnType<typeof fetchMetadata>>>(["cached-title-metadata", activeId, kind]) ?? {};
+      const previous = Object.assign({}, ...queryClient.getQueriesData<Awaited<ReturnType<typeof fetchMetadata>>>({ queryKey: ["cached-title-metadata", activeId, kind] }).map(([, d]) => d ?? {})) as Awaited<ReturnType<typeof fetchMetadata>>;
       const out: Awaited<ReturnType<typeof fetchMetadata>> = {};
       const missing: string[] = [];
       for (const name of names) { if (previous[name]) out[name] = previous[name]; else missing.push(name); }
@@ -139,13 +139,9 @@ export function CatalogWorkspace({ kind, tv = false }: { kind: Kind; tv?: boolea
     },
     placeholderData: (previous) => previous,
     enabled: !!activeId && names.length > 0,
-    staleTime: 30 * 60_000,
-    gcTime: 60 * 60_000,
+    staleTime: SAVED_DETAILS_TTL,
+    gcTime: SAVED_DETAILS_TTL,
   });
-  const refetchMetadata = metadata.refetch;
-  useEffect(() => {
-    if (activeId && names.length) void refetchMetadata();
-  }, [activeId, names, refetchMetadata]);
 
 
   const titleGroups = useMemo(() => groupCatalogItems(catalogue.data ?? [], metadata.data), [catalogue.data, metadata.data]);

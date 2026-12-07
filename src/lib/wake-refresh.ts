@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { debugLog } from "@/lib/debug-log";
 
+/** Only Home's small data refreshes on wake; catalogues and sports keep their own schedules. */
+const HOME_KEYS = ["account-access", "user-settings", "recent-channels", "live-now", "playlists"];
+
 /** Away at least this long counts as "coming back" (overnight, hours). */
 export const WAKE_AFTER_MS = 30 * 60_000;
 
@@ -32,7 +35,7 @@ export function useWakeRefresh(queryClient: QueryClient, goHome: (to: "/tv" | "/
       const target = wakeTarget(awayMs, path);
       if (target && target !== path && `${target}/` !== path) goHome(target);
       debugLog("wake", `Home shown in ${Math.round(performance.now() - started)} ms`);
-      try { await queryClient.invalidateQueries({ refetchType: "active" }); } catch { /* offline: keep saved data */ }
+      try { await Promise.all(HOME_KEYS.map((key) => queryClient.invalidateQueries({ queryKey: [key], refetchType: "active" }))); } catch { /* offline: keep saved data */ }
       debugLog("wake", `Home data ready in ${Math.round(performance.now() - started)} ms`);
       setRefreshing(false);
       busy = false;

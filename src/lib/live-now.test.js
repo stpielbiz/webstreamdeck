@@ -19,3 +19,11 @@ test("now on channels only lists programmes airing right now", () => {
   const guide = { a: { p: [{ title: "News", start: new Date(now - 60_000).toISOString(), end: new Date(now + 60_000).toISOString() }] }, b: { p: [{ title: "Later", start: new Date(now + 60_000).toISOString(), end: new Date(now + 120_000).toISOString() }] } };
   expect(nowOnChannels(guide, ["a", "b"], now).map((x) => x.title)).toEqual(["News"]);
 });
+import { scheduleRefreshMs, SCHEDULE_LIVE_MS, SCHEDULE_QUIET_MS } from "./live-now";
+test("league games refresh every 2 minutes while a game is live", () => {
+  expect(scheduleRefreshMs({ nhl: [{ state: "in", startsAt: new Date().toISOString() }] }, Date.now())).toBe(SCHEDULE_LIVE_MS);
+});
+test("league games refresh every 30 minutes when nothing is live or starting soon", () => {
+  const now = Date.now();
+  expect(scheduleRefreshMs({ nhl: [{ state: "pre", startsAt: new Date(now + 5 * 3600_000).toISOString() }, { state: "post", startsAt: new Date(now - 5 * 3600_000).toISOString() }] }, now)).toBe(SCHEDULE_QUIET_MS);
+});
