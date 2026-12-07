@@ -1,13 +1,17 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+
+let updateReady = false;
+const subs = new Set<() => void>();
+/** True once a newer site version is published; applied on the next fresh start or "Check for updates". */
+export function useUpdateReady() {
+  return useSyncExternalStore((l) => { subs.add(l); return () => subs.delete(l); }, () => updateReady, () => false);
+}
 
 /** Fingerprint of the deployed site: the script bundles the page loads. */
 function fingerprint(html: string) {
   return [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1]).sort().join("|");
 }
 
-function playing() {
-  return [...document.querySelectorAll("video")].some((v) => !v.paused && !v.ended);
-}
 
 /** Someone is filling in a form — reloading would throw away what they typed. */
 export function busyWithForm(doc: Document = document) {
@@ -24,7 +28,7 @@ export function safeToReloadAt(pathname: string) {
 
 /**
  * Detects a newly published website version (e.g. after the Fire TV app wakes
- * from sleep) and reloads the page when nothing is playing and no form is open.
+ * from sleep) and only marks it ready — waking never reloads the page.
  */
 export function useWebUpdateWatcher() {
   useEffect(() => {
@@ -37,22 +41,18 @@ export function useWebUpdateWatcher() {
         if (!pending) {
           const res = await fetch(`/?v=${Date.now()}`, { cache: "no-store" });
           const next = fingerprint(await res.text());
-          if (next && next !== current) pending = true;
+          if (next && next !== current) { pending = true; updateReady = true; subs.forEach((l) => l()); }
         }
       } catch { /* offline */ }
-      if (pending && safeToReloadAt(window.location.pathname) && !playing() && !busyWithForm()) window.location.reload();
     };
     const onVisible = () => { if (!document.hidden) void check(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     const interval = window.setInterval(check, 10 * 60_000);
-    // Catch up on a waiting update once the user is back on a home screen.
-    const homeCheck = window.setInterval(() => { if (pending) void check(); }, 30_000);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
       window.clearInterval(interval);
-      window.clearInterval(homeCheck);
     };
   }, []);
 }

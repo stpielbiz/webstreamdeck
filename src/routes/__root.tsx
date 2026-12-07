@@ -9,14 +9,15 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { DebugPanel } from "@/components/debug-panel";
 import { supabase } from "@/integrations/supabase/client";
-import { useWebUpdateWatcher } from "@/lib/web-update";
+import { useWebUpdateWatcher, useUpdateReady } from "@/lib/web-update";
+import { useWakeRefresh } from "@/lib/wake-refresh";
 import { installTrace } from "@/lib/trace-installer";
 import { trace } from "@/lib/debug-log";
 import { refreshOnce, saveAuthBackup } from "@/lib/session-keeper";
@@ -137,6 +138,9 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   useWebUpdateWatcher();
+  const updateReady = useUpdateReady();
+  const goHome = useCallback((to: "/tv" | "/dashboard") => { void router.navigate({ to, search: to === "/tv" ? {} : undefined } as never); }, [router]);
+  const refreshing = useWakeRefresh(queryClient, goHome);
 
   useEffect(() => installTrace(queryClient, router), [queryClient, router]);
 
@@ -180,6 +184,8 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
+      {refreshing && <div role="status" aria-live="polite" className="pointer-events-none fixed left-1/2 top-3 z-[90] -translate-x-1/2 rounded-full border border-border bg-card px-4 py-1.5 text-sm shadow-lg">Refreshing…</div>}
+      {!refreshing && updateReady && <div role="status" className="pointer-events-none fixed bottom-3 right-3 z-[90] rounded-full border border-border bg-card px-4 py-1.5 text-xs text-muted-foreground shadow">New version ready — use Check for updates</div>}
       <OfflineBanner />
       <Toaster position="top-center" />
       <DebugPanel />

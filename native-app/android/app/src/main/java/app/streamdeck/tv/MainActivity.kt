@@ -377,10 +377,10 @@ class MainActivity : Activity() {
         }
         val now = android.os.SystemClock.elapsedRealtime()
         val sincePlayer = now - lastPlayerClosedAt
-        // Returning after a long absence (not from our own player): load the newest site.
+        // Returning after a long absence (not from our own player): let the page refresh in place — reloading blanked the screen for 5-10 s.
         if (pausedAt > 0 && now - pausedAt > 30 * 60 * 1000 && sincePlayer > 5000 && ::webView.isInitialized) {
-            webView.clearCache(false)
-            webView.reload()
+            NativeLog.add("Woke after ${(now - pausedAt) / 60000} min, refreshing in place")
+            webView.evaluateJavascript("window.__streamDeckWokeAfter && window.__streamDeckWokeAfter(${now - pausedAt})", null)
         }
         pausedAt = 0L
     }

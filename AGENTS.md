@@ -37,3 +37,4 @@
 - App emails use the managed server-only template sender, with feature-specific validated triggers and no local email queue; `/lovable/` previews authenticate themselves and bypass app redirects.
 - Auth guard trusts the local session and signs out only on a clear server rejection; the Fire TV app keeps a private sign-in backup (`session-keeper.ts`) — network blips were forcing re-pairing.
 - TV Home "Live on TV" row: games come from one cached `getLiveNow` server call, shows from the saved guide for favourite/recent channels, and channel matching runs only when a card is opened — keeps Home light on Fire Stick.
+- Waking after 30+ min away never reloads the page: the Fire TV app calls `__streamDeckWokeAfter`, `wake-refresh.ts` returns to Home and refetches active queries; new site versions only show "New version ready" — reloads blanked the screen for 5–10 s.
