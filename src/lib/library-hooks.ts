@@ -2,6 +2,8 @@ import { debugLog } from "@/lib/debug-log";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { createProgressSessionGuard, saveWithProgressSession } from "./progress-session";
 
 import {
   clearProgress,
@@ -12,6 +14,9 @@ import {
   type FavoriteRow,
   type ProgressRow,
 } from "./iptv.functions";
+
+// Shared across movie/episode players and concurrent final progress callbacks.
+const ensureProgressSession = createProgressSessionGuard(supabase.auth);
 
 export function useFavorites() {
   const fetchFavorites = useServerFn(listFavorites);
@@ -100,13 +105,13 @@ export function useSaveProgress() {
       // Retry a few times (e.g. while sign-in renews) instead of dropping it.
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          await save({ data: input });
+          await saveWithProgressSession(input, (data) => save({ data }), ensureProgressSession);
           if (attempt > 0) debugLog("progress", `Saved after retry: ${input.title}`, { positionSeconds: Math.round(input.positionSeconds) });
           void queryClient.invalidateQueries({ queryKey: ["progress"] });
           return;
         } catch (error) {
           debugLog("progress", `Save failed (attempt ${attempt + 1}): ${input.title}`, { positionSeconds: Math.round(input.positionSeconds), error: String(error) });
-          await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
+          if (attempt < 2) await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
         }
       }
     },

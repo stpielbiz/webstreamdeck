@@ -1,5 +1,7 @@
 # Roadmap
 
+- [done] Renew sign-in before long-playback movie/episode saves; eight regression checks passed, existing saved positions unchanged. Fire TV playback verification remains device-only.
+
 - [done] Set up notify.jolzplay.com app emails and the Contact us support/feedback form; preview and five rule tests pass, desktop/mobile checked.
 - [blocked] Verify live contact email delivery after notify.jolzplay.com finishes DNS verification; current sends correctly report domain_not_verified.
 
