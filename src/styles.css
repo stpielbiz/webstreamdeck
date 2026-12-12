@@ -19,6 +19,9 @@
  */
 
 @theme inline {
+  --color-progress-fill: var(--progress-fill);
+  --color-progress-track: var(--progress-track);
+  --color-progress-outline: var(--progress-outline);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -73,6 +76,9 @@
   --popover: oklch(0.255 0.026 264);
   --popover-foreground: oklch(0.97 0.005 250);
   --primary: oklch(0.807 0.143 150);
+  --progress-fill: oklch(0.82 0.16 70);
+  --progress-track: oklch(0.15 0.02 260 / 0.85);
+  --progress-outline: oklch(1 0 0 / 0.35);
   --primary-foreground: oklch(0.23 0.035 160);
   --secondary: oklch(0.27 0.028 254);
   --secondary-foreground: oklch(0.96 0.005 250);

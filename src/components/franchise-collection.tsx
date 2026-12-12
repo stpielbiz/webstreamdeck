@@ -32,10 +32,10 @@ type Playing = {
 
 function ProgressBar({ value }: { value: number | null }) {
   if (value === null) return null;
-  return <span className="absolute inset-x-0 bottom-0 h-1 bg-muted"><span className="block h-full bg-primary" style={{ width: `${Math.max(4, Math.min(100, value * 100))}%` }} /></span>;
+  return <WatchProgress value={value} className="!inset-x-auto !bottom-1 left-24 right-12" />;
 }
 
-const rowClass = "relative flex w-full items-center gap-3 overflow-hidden rounded px-2 py-2 text-left outline-none hover:bg-secondary focus:bg-secondary focus:ring-2 focus:ring-primary";
+const rowClass = "group relative flex w-full items-center gap-3 overflow-hidden rounded px-2 py-2 text-left outline-none hover:bg-secondary focus:bg-secondary focus:ring-2 focus:ring-primary";
 
 export function FranchiseCollectionPage({ franchise, movies, shows, onBack }: {
   franchise: Franchise;

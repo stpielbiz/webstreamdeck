@@ -86,9 +86,7 @@ export function FranchiseList({ franchise, movies, shows, open, onClose }: {
                     </span>
                   </span>
                   {watched !== null && (
-                    <span className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-muted">
-                      <span className="block h-full bg-primary" style={{ width: `${Math.min(100, watched * 100)}%` }} />
-                    </span>
+                    <WatchProgress value={watched} className="!inset-x-auto !bottom-1 left-20 right-4" />
                   )}
                 </button>
               </li>

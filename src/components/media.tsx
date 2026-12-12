@@ -1,3 +1,4 @@
+import { WatchProgress } from "@/components/watch-progress";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink, Play, Star } from "lucide-react";
 import type { ReactNode } from "react";
@@ -66,9 +67,7 @@ export function PosterTile({
             <ExternalLink className="size-3 text-primary" /> External player
           </span>
         ) : typeof progress === "number" && progress > 0 ? (
-          <div className="absolute inset-x-0 bottom-0 h-1 bg-black/60">
-            <div className="h-full bg-primary" style={{ width: `${Math.min(100, progress * 100)}%` }} />
-          </div>
+          <WatchProgress value={progress} />
         ) : null}
       </div>
       <div className="px-2 py-2">

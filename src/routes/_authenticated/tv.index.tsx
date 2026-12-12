@@ -1,3 +1,4 @@
+import { WatchProgress } from "@/components/watch-progress";
 import { hardReload } from "@/lib/hard-reload";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Clapperboard, Download, ListVideo, MessageSquare, MonitorPlay, Settings, ShieldCheck, Star, Tv, CircleDot } from "lucide-react";
@@ -237,11 +238,7 @@ function HomeTile({
         ) : (
           <span className="grid size-full place-items-center px-2 text-center text-xs text-muted-foreground">{title}</span>
         )}
-        {typeof progress === "number" && progress > 0 && (
-          <span className="absolute inset-x-0 bottom-0 h-1 bg-foreground/20">
-            <span className="block h-full bg-primary" style={{ width: `${Math.min(100, progress * 100)}%` }} />
-          </span>
-        )}
+        <WatchProgress value={progress} />
       </span>
       <span className="block min-w-0 px-1 pb-1 pt-2">
         <span className="block truncate text-xs font-semibold">{title}</span>
