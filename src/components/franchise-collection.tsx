@@ -1,3 +1,4 @@
+import { WatchProgress } from "@/components/watch-progress";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Play } from "lucide-react";
 import { useMemo, useState } from "react";

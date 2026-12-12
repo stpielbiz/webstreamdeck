@@ -1,3 +1,4 @@
+import { WatchProgress } from "@/components/watch-progress";
 import { useState } from "react";
 import { Layers } from "lucide-react";
 
