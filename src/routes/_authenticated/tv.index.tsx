@@ -49,11 +49,12 @@ export const Route = createFileRoute("/_authenticated/tv/")({
 function TvHome() {
   const navigate = useNavigate();
   const { activeId, sync } = usePlaylists();
-  const library = useLibraryOverview(activeId);
+  const [focusedSection, setFocusedSection] = useState("Home");
+  const overviewKind = focusedSection === "Movies" ? "movie" : focusedSection === "Shows" ? "series" : null;
+  const library = useLibraryOverview(activeId, overviewKind);
   const { data: progress } = useProgress();
   const { data: favorites } = useFavorites();
   const { isAdmin } = useIsAdmin();
-  const [focusedSection, setFocusedSection] = useState("Home");
   const [removing, setRemoving] = useState<ProgressRow | null>(null);
   const toggleFavorite = useToggleFavorite();
   const clearProgress = useClearProgress();
@@ -126,8 +127,7 @@ function TvHome() {
           <SectionMenu tv current="Home" focused={focusedSection} onFocusItem={setFocusedSection} compact zoneOrder={1} onCheckUpdates={checkForUpdates} />
         </aside>
         <main data-tv-zone="home-content" data-tv-zone-order="2" data-horizontal-nav="true" className="scrollbar-thin min-h-0 overflow-y-auto overscroll-contain pr-2">
-          {focusedSection === "Home" ? (
-            <div className="space-y-5 pb-6">
+          <div className={focusedSection === "Home" ? "space-y-5 pb-6" : "hidden"} aria-hidden={focusedSection !== "Home"}>
               <SubscriptionBanner />
               {!expired && <FullUpdateCard />}
               {!expired && activeId && <div className="sticky top-0 z-20 bg-background pb-3"><GlobalSearch /></div>}
@@ -170,8 +170,8 @@ function TvHome() {
               />
               <FavouritesLists tv home />
               </>}
-            </div>
-          ) : (
+          </div>
+          {focusedSection !== "Home" && (
             <SectionPreview section={focusedSection} resumeCount={resume.length} favouriteCount={favouriteChannels.length + favouriteTitles.length} isAdmin={isAdmin} library={library} hasPlaylist={!!activeId} sync={sync} />
           )}
         </main>

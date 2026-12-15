@@ -12,6 +12,7 @@ import type { TitleMetadata } from "@/lib/metadata.server";
 import { lookupKeyFor } from "@/lib/title-key";
 import { backgroundBusy, waitForIdle, yieldToPage } from "@/lib/background-gate";
 import { debugLog, trace } from "@/lib/debug-log";
+import { libraryDownloads, type AutomaticLibraryScope } from "@/lib/library-scope";
 
 export const GUIDE_TTL = 4 * 60 * 60_000;
 const LIBRARY_TTL = 12 * 60 * 60_000;
@@ -81,15 +82,17 @@ const emptySection = (): LibrarySectionStatus => ({
   loaded: false,
 });
 
-/** Live summary of the active playlist's saved, on-device library. */
-export function useLibraryOverview(playlistId: string | null): LibraryOverview {
+/** Live summary of one saved library section; other sections are not scanned. */
+export function useLibraryOverview(playlistId: string | null, kind: "live" | "movie" | "series" | null = null): LibraryOverview {
   const client = useQueryClient();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
+    if (!kind) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const families = kind === "live" ? ["tv-live-items", "device-guide"] : ["system-catalogue", "cached-title-metadata"];
     const unsubscribe = client.getQueryCache().subscribe((event) => {
       const [family, owner] = event.query.queryKey;
-      if (owner !== playlistId || !["system-catalogue", "cached-title-metadata", "tv-live-items", "device-guide"].includes(String(family))) return;
+      if (owner !== playlistId || !families.includes(String(family))) return;
       if (event.type !== "updated" || event.action.type !== "success" || timer) return;
       // Recounting walks the whole library: batch updates and wait until the remote is idle.
       const tick = () => {
@@ -100,10 +103,10 @@ export function useLibraryOverview(playlistId: string | null): LibraryOverview {
       timer = setTimeout(tick, 5_000);
     });
     return () => { unsubscribe(); if (timer) clearTimeout(timer); };
-  }, [client, playlistId]);
+  }, [client, playlistId, kind]);
 
   return useMemo(() => {
-    if (!playlistId) return { live: emptySection(), movie: emptySection(), series: emptySection() };
+    if (!playlistId || !kind) return { live: emptySection(), movie: emptySection(), series: emptySection() };
     const section = (kind: "movie" | "series"): LibrarySectionStatus => {
       const key = ["system-catalogue", playlistId, kind] as const;
       const items = client.getQueryData<CatalogItem[]>(key);
@@ -147,8 +150,8 @@ export function useLibraryOverview(playlistId: string | null): LibraryOverview {
       return result;
     };
     const liveKey = ["tv-live-items", playlistId, ""] as const;
-    const channels = client.getQueryData<CatalogItem[]>(liveKey);
-    const guide = client.getQueryData<GuideStore>(guideKey(playlistId));
+    const channels = kind === "live" ? client.getQueryData<CatalogItem[]>(liveKey) : undefined;
+    const guide = kind === "live" ? client.getQueryData<GuideStore>(guideKey(playlistId)) : undefined;
     const covered = channels ? channels.filter((channel) => guide?.[channel.id]).length : 0;
     const total = channels?.length ?? 0;
     const guideUpdatedAt = Object.values(guide ?? {}).reduce((latest, value) => Math.max(latest, value.at), 0);
@@ -164,10 +167,10 @@ export function useLibraryOverview(playlistId: string | null): LibraryOverview {
         updatedAt: Math.max(client.getQueryState(liveKey)?.dataUpdatedAt ?? 0, guideUpdatedAt),
         loaded: channels !== undefined,
       },
-      movie: section("movie"),
-      series: section("series"),
+      movie: kind === "movie" ? section("movie") : emptySection(),
+      series: kind === "series" ? section("series") : emptySection(),
     };
-  }, [client, playlistId, revision]);
+  }, [client, playlistId, kind, revision]);
 }
 
 /* -------- user-requested full refresh (Settings → Update library & guide) */
@@ -200,10 +203,10 @@ function useRefreshRequest() {
 }
 
 /**
- * Background library sync: refreshes categories, channels, movies, shows and
- * the TV guide for the active playlist, only when the saved copy is stale.
+ * Background sync refreshes only the active TV screen's saved provider lists,
+ * plus the guide on Live TV. Explicit manual refreshes can still update all.
  */
-export function useLibrarySync(playlistId: string | null, auto = true): SyncStatus {
+export function useLibrarySync(playlistId: string | null, auto = true, scope: AutomaticLibraryScope = null): SyncStatus {
   const client = useQueryClient();
   const fetchCategories = useGetCategories();
   const fetchItems = useGetItems();
@@ -215,8 +218,9 @@ export function useLibrarySync(playlistId: string | null, auto = true): SyncStat
 
   useEffect(() => {
     if (!playlistId) return;
-    // Background updates off: only a manual "Update now" runs.
-    if (!auto && !force) return;
+    // Background updates off: only a manual "Update now" runs. Automatic
+    // downloads are scoped to the screen that actually uses the data.
+    if ((!auto || !scope) && !force) return;
     let cancelled = false;
     const phase = (name: string, done = 0, total = 0) => { if (force) setRefresh({ running: true, phase: name, done, total }); };
     const stale = (key: readonly unknown[], ttl: number) => {
@@ -255,17 +259,29 @@ export function useLibrarySync(playlistId: string | null, auto = true): SyncStat
         }
         phase(titlesOnly ? "Movies" : "Channels");
       }
-      const first = client.getQueryData(["tv-live-items", playlistId, ""]) === undefined;
+      const downloads = libraryDownloads(scope, force ? (request?.scope ?? "all") : null);
+      const loadLive = downloads.live;
+      const loadMovies = downloads.movie;
+      const loadShows = downloads.series;
+      const first = loadLive && client.getQueryData(["tv-live-items", playlistId, ""]) === undefined;
       if (first) setStatus({ running: true, done: 0, total: 0, firstLoad: true });
-      // A titles-only update keeps the saved channels; the background sync refreshes them.
-      const liveRefresh = titlesOnly ? <T,>(key: readonly unknown[]) => Promise.resolve(client.getQueryData<T>(key)) : refresh;
-      await liveRefresh(["tv-live-categories", playlistId], () => fetchCategories({ data: { playlistId, kind: "live" } }));
-      const channels = await liveRefresh<CatalogItem[]>(["tv-live-items", playlistId, ""], () => fetchItems({ data: { playlistId, kind: "live" } }));
+      // Each automatic run touches only the open screen's own provider lists.
+      // Manual updates still support the explicit titles-only and full scopes.
+      const channels = loadLive
+        ? await (async () => {
+            await refresh(["tv-live-categories", playlistId], () => fetchCategories({ data: { playlistId, kind: "live" } }));
+            return refresh<CatalogItem[]>(["tv-live-items", playlistId, ""], () => fetchItems({ data: { playlistId, kind: "live" } }));
+          })()
+        : undefined;
       if (cancelled) return;
-      phase("Movies");
-      await refresh(["system-catalogue", playlistId, "movie"], () => fetchItems({ data: { playlistId, kind: "movie" } }));
-      phase("Shows");
-      await refresh(["system-catalogue", playlistId, "series"], () => fetchItems({ data: { playlistId, kind: "series" } }));
+      if (loadMovies) {
+        phase("Movies");
+        await refresh(["system-catalogue", playlistId, "movie"], () => fetchItems({ data: { playlistId, kind: "movie" } }));
+      }
+      if (loadShows) {
+        phase("Shows");
+        await refresh(["system-catalogue", playlistId, "series"], () => fetchItems({ data: { playlistId, kind: "series" } }));
+      }
       const finish = () => {
         setStatus({ running: false, done: 0, total: 0 });
         if (force && !cancelled) {
@@ -275,7 +291,7 @@ export function useLibrarySync(playlistId: string | null, auto = true): SyncStat
           toast.success("Library updated");
         }
       };
-      if (cancelled || titlesOnly || !channels?.length) { finish(); return; }
+      if (cancelled || !loadLive || !channels?.length) { finish(); return; }
 
       // Guide: only channels missing from the saved copy or older than the TTL.
       const store = client.getQueryData<GuideStore>(guideKey(playlistId)) ?? {};
@@ -319,13 +335,14 @@ export function useLibrarySync(playlistId: string | null, auto = true): SyncStat
     const idle = window.setTimeout(() => void run(), force ? 0 : 1500);
     const interval = window.setInterval(() => void run(), GUIDE_TTL);
     return () => { cancelled = true; window.clearTimeout(idle); window.clearInterval(interval); };
-  }, [playlistId, client, fetchCategories, fetchItems, fetchSchedules, force, titlesOnly, request?.n, auto]);
+  }, [playlistId, client, fetchCategories, fetchItems, fetchSchedules, force, titlesOnly, request?.n, auto, scope]);
 
   return status;
 }
 
 const BACKFILL_BATCH = 20;
-const BACKFILL_PAUSE = 15_000;
+// Details fill in quietly during a real pause, not between every remote press.
+const BACKFILL_PAUSE = 60_000;
 const doneKey = (playlistId: string, kind: string) => `streamdeck-backfilled:${playlistId}:${kind}`;
 
 /** True while a video is playing in the page, so background work steps aside. */
@@ -337,15 +354,15 @@ function playing() {
  * Slowly fills in categories, artwork and cast for titles that have no saved
  * details yet. Results are merged into the on-device metadata cache.
  */
-export function useTitleBackfill(playlistId: string | null) {
+export function useTitleBackfill(playlistId: string | null, kind: "movie" | "series" | null = null) {
   const client = useQueryClient();
   const backfill = useServerFn(backfillTitles);
   const fetchCached = useServerFn(getCachedTitleMetadata);
   useEffect(() => {
-    if (!playlistId) return;
+    if (!playlistId || !kind) return;
     let cancelled = false;
     let timer = 0;
-    const kinds = ["movie", "series"] as const;
+    const kinds = [kind];
     // Matching every title is expensive: redo it only when the catalogue or saved details change.
     const matchedFor: Record<string, { items: CatalogItem[]; savedCount: number } | undefined> = {};
     const doneSets: Record<string, Set<string> | undefined> = {};
@@ -436,7 +453,7 @@ export function useTitleBackfill(playlistId: string | null) {
     };
     timer = window.setTimeout(step, 3_000);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [playlistId, client, backfill, fetchCached]);
+  }, [playlistId, kind, client, backfill, fetchCached]);
 }
 
 /* ---------- Admin bulk title refresh (survives navigation) ---------- */

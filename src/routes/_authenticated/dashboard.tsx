@@ -16,7 +16,7 @@ import { SectionMenu } from "@/components/layered-navigation";
 import { FavouritesLists } from "@/components/favourites-lists";
 import { RemoveConfirmDialog } from "@/components/remove-confirm-dialog";
 import { useAccountAccess } from "@/lib/account-access";
-import { useLibraryOverview, hasCompletedDetailsUpdate } from "@/lib/library-sync";
+import { hasCompletedDetailsUpdate } from "@/lib/library-sync";
 import { DetailsUpdateHint } from "@/components/details-update-hint";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -49,10 +49,12 @@ function Dashboard() {
   const clearProgress = useClearProgress();
   const [removing, setRemoving] = useState<ProgressRow | null>(null);
   const expired = useAccountAccess().data?.expired === true;
-  const library = useLibraryOverview(activeId);
+  const movieItems = queryClient.getQueryData<CatalogItem[]>(["system-catalogue", activeId, "movie"]);
+  const showItems = queryClient.getQueryData<CatalogItem[]>(["system-catalogue", activeId, "series"]);
+  // Count only the saved lists; never scan every title's metadata on Home.
   const detailsPending = !!activeId &&
-    ((library.movie.loaded && !hasCompletedDetailsUpdate(activeId, "movie", library.movie.total)) ||
-      (library.series.loaded && !hasCompletedDetailsUpdate(activeId, "series", library.series.total)));
+    ((movieItems && !hasCompletedDetailsUpdate(activeId, "movie", movieItems.length)) ||
+      (showItems && !hasCompletedDetailsUpdate(activeId, "series", showItems.length)));
 
   if (isLoading) {
     return (
@@ -82,9 +84,7 @@ function Dashboard() {
   }
 
   const resumable = withUpNext(syncedResumeRows(
-    progress.data, activeId, syncPlaylists,
-    queryClient.getQueryData<CatalogItem[]>(["system-catalogue", activeId, "movie"]),
-    queryClient.getQueryData<CatalogItem[]>(["system-catalogue", activeId, "series"]),
+    progress.data, activeId, syncPlaylists, movieItems, showItems,
   ));
 
   return (

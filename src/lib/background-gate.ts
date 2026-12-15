@@ -7,7 +7,9 @@ import { trace } from "@/lib/debug-log";
  * page always stays responsive to the remote.
  */
 const AFTER_PLAYER_MS = 15_000;
-const AFTER_KEY_MS = 1_500;
+// A short pause between remote presses is still navigation, not idle time.
+// Heavy metadata matching and IndexedDB writes wait for a real pause.
+const AFTER_KEY_MS = 10_000;
 
 let playerOpen = false;
 let playerClosedAt = 0;

@@ -34,8 +34,10 @@ export function GlobalSearch() {
   const favorites = useFavorites();
   const toggleFavorite = useToggleFavorite();
   const [search, setSearchState] = useState("");
+  const [searchActive, setSearchActive] = useState(false);
   const [openGroup, setOpenGroup] = useState<{ kind: "movie" | "series"; group: TitleGroup } | null>(null);
   const setSearch = (value: string) => {
+    setSearchActive(true);
     setSearchState(value);
     try { sessionStorage.setItem(STORAGE_KEY, value); } catch { /* ignore */ }
   };
@@ -44,7 +46,9 @@ export function GlobalSearch() {
   }, []);
   useAppSearchFocus("global-search");
   const query = search.trim().toLowerCase();
-  const enabled = !!activeId && query.length > 0;
+  // Restoring an old search must not rebuild/filter the whole library on Home.
+  // Results become active only when the person actually enters the search field.
+  const enabled = !!activeId && searchActive && query.length > 0;
   const opts = (kind: Kind, key: string) => ({
     queryKey: [key, activeId, kind],
     queryFn: () => fetchItems({ data: { playlistId: activeId ?? "", kind } }),
@@ -85,7 +89,7 @@ export function GlobalSearch() {
     || (query.length >= 3 && (cast?.[group.item.name] ?? []).some((actor) => actor.toLowerCase().includes(query)))
     || (query.length >= 3 && kind !== "live" && (castHits.data?.[kind as "movie" | "series"] ?? []).includes(lookupKeyFor(group.item.name).key)),
   ).slice(0, LIMIT);
-  const groups = useMemo(() => !query ? [
+  const groups = useMemo(() => !enabled ? [
     { kind: "series" as const, title: "Shows", items: [] as TitleGroup[], loading: false },
     { kind: "movie" as const, title: "Movies", items: [] as TitleGroup[], loading: false },
     { kind: "live" as const, title: "Channels", items: [] as TitleGroup[], loading: false },
@@ -94,7 +98,7 @@ export function GlobalSearch() {
     { kind: "movie" as const, title: "Movies", items: match("movie", movies.data, castFor("movie"), true), loading: movies.isFetching },
     { kind: "live" as const, title: "Channels", items: match("live", live.data), loading: live.isFetching },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [query, live.data, movies.data, shows.data, live.isFetching, movies.isFetching, shows.isFetching, castHits.data]);
+  ], [enabled, query, live.data, movies.data, shows.data, live.isFetching, movies.isFetching, shows.isFetching, castHits.data]);
 
   const open = (kind: Kind, group: TitleGroup) => {
     if (kind === "live") void navigate({ to: "/tv/live", search: { channel: group.item.id } });
@@ -132,6 +136,7 @@ export function GlobalSearch() {
           containerClassName="min-w-0 flex-1"
           data-tv-focus data-app-search="true" data-focus-key="global-search" data-zone-entry="true"
           value={search} onValueChange={setSearch}
+          onFocus={() => setSearchActive(true)}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {
               const first = document.querySelector<HTMLElement>('[data-focus-key="global-result-first"]');

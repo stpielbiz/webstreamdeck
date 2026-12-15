@@ -163,7 +163,6 @@ function LiveCategoryButton({
 
 function TvLive() {
   const navigate = useNavigate();
-  const EVENT_CATEGORY = /\b(nhl|nba|nfl|mlb|mls|ufc|sports?|events?|ppv)\b/i;
   const { channel } = Route.useSearch();
   const { activeId, playlists } = usePlaylists();
   const fetchCategories = useGetCategories();
@@ -227,12 +226,10 @@ function TvLive() {
       });
     },
     enabled: !!activeId,
-    // The full list (Favourites, Recent, search) is huge; the library sync keeps
-    // it fresh in the background, so opening Live TV never re-downloads it.
-    staleTime: effectiveCategory === ""
-      ? Infinity
-      : EVENT_CATEGORY.test(categories.data?.find((c) => c.id === effectiveCategory)?.name ?? "") ? 5 * 60_000 : 30 * 60_000,
-    gcTime: 60 * 60_000,
+    // Moving between categories reuses each saved list. The Live TV sync owns
+    // refreshing stale data; focusing a category never forces another download.
+    staleTime: effectiveCategory === "" ? Infinity : SAVED_DETAILS_TTL,
+    gcTime: SAVED_DETAILS_TTL,
   });
 
   const channels = useMemo(() => {

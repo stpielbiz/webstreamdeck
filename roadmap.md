@@ -1,5 +1,7 @@
 # Roadmap
 
+- [done] Make TV loading screen-specific: Live TV loads only channels/guide, Movies and Shows load only themselves, Home and playback reuse saved data; background work waits for a 10-second remote pause, details fill in once a minute, and Home keeps its state during menu previews. Build and loading-rule regressions pass; physical Fire TV verification remains device-only.
+
 - [done] Renew sign-in before long-playback movie/episode saves; eight regression checks passed, existing saved positions unchanged. Fire TV playback verification remains device-only.
 
 - [done] Set up notify.jolzplay.com app emails and the Contact us support/feedback form; preview and five rule tests pass, desktop/mobile checked.

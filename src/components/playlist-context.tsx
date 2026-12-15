@@ -4,8 +4,10 @@ import { hydrateDeviceCache } from "@/lib/device-cache";
 import { useLibrarySync, useTitleBackfill, stopBulkRefresh, type SyncStatus } from "@/lib/library-sync";
 import { useBackgroundUpdates } from "@/lib/playlist-sync";
 import { useServerFn } from "@tanstack/react-start";
+import { useRouterState } from "@tanstack/react-router";
 
 import { listPlaylists, type PlaylistSummary } from "@/lib/iptv.functions";
+import { automaticLibraryScope } from "@/lib/library-scope";
 
 interface PlaylistContextValue {
   playlists: PlaylistSummary[];
@@ -55,9 +57,12 @@ function PlaylistProviderInner({ children }: { children: ReactNode }) {
   }, [playlists]);
 
   const background = useBackgroundUpdates();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const scope = automaticLibraryScope(pathname);
   useEffect(() => { if (!background) stopBulkRefresh(); }, [background]);
-  const sync = useLibrarySync(activeId, background);
-  useTitleBackfill(background ? activeId : null);
+  const sync = useLibrarySync(activeId, background, scope);
+  const backfillKind = scope === "movie" || scope === "series" ? scope : null;
+  useTitleBackfill(background && backfillKind ? activeId : null, backfillKind);
   const value = useMemo<PlaylistContextValue>(
     () => ({
       playlists,

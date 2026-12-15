@@ -33,6 +33,7 @@ export function Top10Row({
 }) {
   const fetchTop = useServerFn(getStreamingTop10);
   const top = useQuery({ queryKey: ["streaming-top10", kind], queryFn: () => fetchTop({ data: { kind } }), staleTime: 6 * 60 * 60_000 });
+  const groups = useMemo(() => groupCatalogItems(items, metadata), [items, metadata]);
 
   const index = useMemo(() => {
     const map = new Map<string, CatalogItem[]>();
@@ -42,12 +43,12 @@ export function Top10Row({
       if (!list) map.set(k, [item]);
       else if (!list.includes(item)) list.push(item);
     };
-    for (const group of groupCatalogItems(items, metadata)) {
+    for (const group of groups) {
       add(normTitle(group.title), group.item);
       for (const variant of group.variants) add(normTitle(variant.item.name), group.item);
     }
     return map;
-  }, [items, metadata]);
+  }, [groups]);
 
   const entries = (top.data ?? [])
     .filter((r) => r.service === service)
@@ -56,7 +57,7 @@ export function Top10Row({
       const item = found?.length
         ? (r.year && found.find((f) => String(f.year ?? "").startsWith(String(r.year)))) || found[0]!
         : null;
-       const variants = item ? groupCatalogItems(items, metadata).find((group) => group.variants.some((variant) => variant.item.id === item.id))?.variants : undefined;
+       const variants = item ? groups.find((group) => group.variants.some((variant) => variant.item.id === item.id))?.variants : undefined;
        return { rank: r.rank, item, variants, title: r.title, poster: item?.image || r.poster_url };
     });
 
