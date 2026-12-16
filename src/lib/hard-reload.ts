@@ -1,5 +1,10 @@
+import { noteReload } from "@/lib/app-loading";
+import { debugLog } from "@/lib/debug-log";
+
 /** Reload the app with the newest published files. Saved device data is kept. */
 export async function hardReload() {
+  noteReload("manual update check");
+  debugLog("page", "Restarting the page: manual update check");
   try {
     if (typeof caches !== "undefined") {
       const keys = await caches.keys();

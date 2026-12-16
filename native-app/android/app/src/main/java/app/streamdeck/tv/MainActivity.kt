@@ -72,6 +72,7 @@ class MainActivity : Activity() {
                         NativeLog.add("Connection is back, reloading page")
                         hideOffline()
                         reloadedAt = 0L
+                        showLoading("Preparing your content…", "connection is back")
                         webView.reload()
                     }
                 } else if (stuck && !NetworkStatus.isOnline(this@MainActivity)) {
@@ -94,6 +95,7 @@ class MainActivity : Activity() {
                     lastPong = now
                     slowPongs = 0
                     pingInFlight = false
+                    showLoading("Preparing your content…", "page stopped answering")
                     webView.reload()
                 } else if (!pingInFlight) {
                     pingInFlight = true
@@ -117,11 +119,57 @@ class MainActivity : Activity() {
         }
     }
 
+    private var loadingView: android.view.View? = null
+    private var loadingText: android.widget.TextView? = null
+    private val loadingTimeout = Runnable { hideLoading("no answer from the page after ${LOADING_MAX_MS / 1000} s") }
+
+    /** Full-screen "Preparing your content" drawn natively, for moments the page has nothing to show. Never takes the remote's focus. */
+    private fun showLoading(message: String, why: String) {
+        if (isFinishing || offlineView != null) return
+        NativeLog.add("Loading screen shown: $why")
+        watchdog.removeCallbacks(loadingTimeout)
+        watchdog.postDelayed(loadingTimeout, LOADING_MAX_MS)
+        if (loadingView != null) { loadingText?.text = message; return }
+        val dp = resources.displayMetrics.density
+        val label = android.widget.TextView(this).apply {
+            text = message
+            textSize = 20f
+            setTextColor(0xFFE6EAF0.toInt())
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, (24 * dp).toInt(), 0, 0)
+        }
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setBackgroundColor(0xFF121826.toInt())
+            isFocusable = false
+            isClickable = false
+            addView(android.widget.ProgressBar(this@MainActivity).apply {
+                isIndeterminate = true
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFF79DA8D.toInt())
+            }, android.widget.LinearLayout.LayoutParams((96 * dp).toInt(), (96 * dp).toInt()))
+            addView(label)
+        }
+        addContentView(box, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        loadingView = box
+        loadingText = label
+    }
+
+    private fun hideLoading(why: String) {
+        watchdog.removeCallbacks(loadingTimeout)
+        val v = loadingView ?: return
+        loadingView = null
+        loadingText = null
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        NativeLog.add("Loading screen hidden: $why")
+    }
+
     private var offlineView: android.view.View? = null
 
     /** Full-screen "No connection" message drawn natively, so it works even when the page is stuck. */
     private fun showOffline() {
         if (offlineView != null || isFinishing) return
+        hideLoading("no connection")
         val dp = resources.displayMetrics.density
         fun button(label: String, onClick: () -> Unit) = android.widget.Button(this).apply {
             text = label
@@ -132,7 +180,7 @@ class MainActivity : Activity() {
         }
         val retry = button("Try again") {
             if (NetworkStatus.isOnline(this)) {
-                hideOffline(); reloadedAt = 0L; lastPong = SystemClock.elapsedRealtime(); webView.reload()
+                hideOffline(); reloadedAt = 0L; lastPong = SystemClock.elapsedRealtime(); showLoading("Preparing your content…", "Try again pressed"); webView.reload()
             } else android.widget.Toast.makeText(this, "Still no connection.", android.widget.Toast.LENGTH_SHORT).show()
         }
         val settings = button("Network settings") {
@@ -203,6 +251,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val STUCK_MS = 12_000L
+        private const val LOADING_MAX_MS = 20_000L
+        private const val WAKE_ANSWER_MS = 8_000L
         private const val SLOW_PONG_MS = 4_000L
         private const val SLOW_PONGS_LIMIT = 4
         private const val RECOVERY_COOLDOWN_MS = 120_000L
@@ -277,7 +327,11 @@ class MainActivity : Activity() {
         bodies.clear()
         webView = createWebView()
         offlineView = null
+        // setContentView drops every layered view, the loading screen included.
+        loadingView = null
+        loadingText = null
         setContentView(webView)
+        showLoading("Preparing your content…", "page rebuilt")
         try { old.destroy() } catch (_: Exception) {}
         lastPong = SystemClock.elapsedRealtime()
         webView.loadUrl(BuildConfig.START_URL)
@@ -290,6 +344,7 @@ class MainActivity : Activity() {
         NativeLog.add("App started (${BuildConfig.VERSION_NAME})${if (savedInstanceState != null) " — restored" else ""}")
         webView = createWebView()
         setContentView(webView)
+        showLoading("Preparing your content…", "app start")
         appUpdater = AppUpdater(this)
 
         PlayerActivity.listener = object : PlayerActivity.Listener {
@@ -380,7 +435,28 @@ class MainActivity : Activity() {
         // Returning after a long absence (not from our own player): let the page refresh in place — reloading blanked the screen for 5-10 s.
         if (pausedAt > 0 && now - pausedAt > 30 * 60 * 1000 && sincePlayer > 5000 && ::webView.isInitialized) {
             NativeLog.add("Woke after ${(now - pausedAt) / 60000} min, refreshing in place")
-            webView.evaluateJavascript("window.__streamDeckWokeAfter && window.__streamDeckWokeAfter(${now - pausedAt})", null)
+            var answered = false
+            webView.evaluateJavascript("(window.__streamDeckWokeAfter ? (window.__streamDeckWokeAfter(${now - pausedAt}), 1) : 0)") {
+                answered = true
+                NativeLog.add("Page answered the wake after ${android.os.SystemClock.elapsedRealtime() - now} ms")
+                hideLoading("page answered the wake")
+            }
+            // A page that is slow to answer gets the loading screen instead of a blank one…
+            watchdog.postDelayed({ if (!answered && isResumed) showLoading("Updating your content…", "page slow to answer after waking") }, 500)
+            // …and one that never answers is started again right away rather than left blank.
+            watchdog.postDelayed({
+                if (!answered && isResumed && !isFinishing && offlineView == null && !PlayerActivity.isOpen) {
+                    val at = SystemClock.elapsedRealtime()
+                    NativeLog.add("Page did not answer ${WAKE_ANSWER_MS / 1000} s after waking, reloading (${beatInfo()})")
+                    lastRecovery = at
+                    reloadedAt = at
+                    lastPong = at
+                    slowPongs = 0
+                    pingInFlight = false
+                    showLoading("Preparing your content…", "page did not answer after waking")
+                    webView.reload()
+                }
+            }, WAKE_ANSWER_MS)
         }
         pausedAt = 0L
     }
@@ -597,6 +673,12 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun version(): String = BuildConfig.VERSION_NAME
 
+        /** The page has something on screen: the native loading screen can go. */
+        @JavascriptInterface
+        fun pageReady() {
+            runOnUiThread { hideLoading("page ready") }
+        }
+
         @JavascriptInterface
         fun checkForUpdates() {
             runOnUiThread { appUpdater.checkManually() }
@@ -606,6 +688,8 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun reloadApp(url: String) {
             runOnUiThread {
+                NativeLog.add("Page asked for a fresh start (update check)")
+                showLoading("Updating to the latest version…", "page asked for a fresh start")
                 webView.clearCache(false)
                 webView.loadUrl(url)
             }

@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { supabase } from "@/integrations/supabase/client";
+import { AppLoading } from "@/components/app-loading";
 import { AppShell } from "@/components/app-shell";
 import { PlaylistProvider } from "@/components/playlist-context";
 import { AccountAccessProvider } from "@/lib/account-access";
@@ -26,6 +27,9 @@ export const Route = createFileRoute("/_authenticated")({
     });
     return { user: data.session.user };
   },
+  // Nothing to draw until the saved sign-in is read: show the loading screen at once, never a blank page.
+  pendingMs: 0,
+  pendingComponent: () => <AppLoading />,
   component: AuthenticatedLayout,
 });
 

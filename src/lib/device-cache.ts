@@ -13,6 +13,9 @@ const MAX_AGE = 7 * 24 * 60 * 60_000;
 /** Saved show episode lists, movie info and categories count as fresh this long. */
 export const SAVED_DETAILS_TTL = 12 * 60 * 60_000;
 
+/** Small account lists Home draws first; shown from the device at once, always re-checked, cleared on sign-out. */
+const ACCOUNT_KEYS = ["favorites", "progress", "user-settings", "recent-channels"];
+
 /** Query key prefixes worth keeping on the device. */
 const PERSISTED = new Set([
   "playlists",
@@ -29,6 +32,7 @@ const PERSISTED = new Set([
   "series",
   "title-metadata-one",
   "live-now",
+  ...ACCOUNT_KEYS,
 ]);
 
 /** Large values: saving them is expensive, so it is batched and deferred. */
@@ -141,7 +145,8 @@ export function hydrateDeviceCache(client: QueryClient): Promise<void> {
       // Outdated or cut-off lists still show instantly but are marked stale so
       // they are downloaded again in the background.
       const outdated = entry.queryKey[0] === "system-catalogue" && ((entry.v ?? 1) < CACHE_VERSION || isTruncatedCatalogue(entry.queryKey, entry.data));
-      client.setQueryData(entry.queryKey, entry.data, { updatedAt: outdated ? 1 : entry.at });
+      const recheck = outdated || ACCOUNT_KEYS.includes(String(entry.queryKey[0]));
+      client.setQueryData(entry.queryKey, entry.data, { updatedAt: recheck ? 1 : entry.at });
     }
     // Small lists save quickly; big ones (titles' details, full catalogues,
     // guide) save at most once a minute and never while the remote is busy.
@@ -165,6 +170,11 @@ export function hydrateDeviceCache(client: QueryClient): Promise<void> {
     });
   })().catch(() => undefined);
   return hydrated;
+}
+
+/** Signing out: the next account must never see this one's saved lists. */
+export async function clearAccountEntries() {
+  await deleteKeys(ACCOUNT_KEYS.map((key) => JSON.stringify([key])));
 }
 
 /** Delete every saved entry for one playlist except shared title details. */

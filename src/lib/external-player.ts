@@ -33,6 +33,8 @@ interface StreamDeckNativeBridge {
   trace?: (message: string) => void;
   /** Newer apps: page heartbeat with the last step it reached. */
   beat?: (step: string) => void;
+  /** Newer apps: the page has something on screen, so the app can drop its own loading screen. */
+  pageReady?: () => void;
 }
 
 declare global {

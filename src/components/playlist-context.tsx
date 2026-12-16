@@ -1,3 +1,4 @@
+import { AppLoading } from "@/components/app-loading";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { hydrateDeviceCache } from "@/lib/device-cache";
@@ -30,7 +31,7 @@ export function PlaylistProvider({ children }: { children: ReactNode }) {
     void hydrateDeviceCache(client).finally(() => alive && setReady(true));
     return () => { alive = false; };
   }, [client]);
-  if (!ready) return null;
+  if (!ready) return <AppLoading />;
   return <PlaylistProviderInner>{children}</PlaylistProviderInner>;
 }
 

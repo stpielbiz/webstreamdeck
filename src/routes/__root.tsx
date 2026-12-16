@@ -17,9 +17,12 @@ import { Toaster } from "@/components/ui/sonner";
 import { DebugPanel } from "@/components/debug-panel";
 import { supabase } from "@/integrations/supabase/client";
 import { useWebUpdateWatcher, useUpdateReady } from "@/lib/web-update";
-import { useWakeRefresh } from "@/lib/wake-refresh";
+import { useWakeRefresh, wakeTarget } from "@/lib/wake-refresh";
 import { installTrace } from "@/lib/trace-installer";
-import { trace } from "@/lib/debug-log";
+import { debugLog, trace } from "@/lib/debug-log";
+import { AppLoading } from "@/components/app-loading";
+import { isMissingScreenFile, noteReload, setUpdatingVersion, takeReloadReason, useUpdatingVersion } from "@/lib/app-loading";
+import { clearAccountEntries } from "@/lib/device-cache";
 import { refreshOnce, saveAuthBackup } from "@/lib/session-keeper";
 
 function NotFoundComponent() {
@@ -142,7 +145,39 @@ function RootComponent() {
   const goHome = useCallback((to: "/tv" | "/dashboard") => { void router.navigate({ to, search: to === "/tv" ? {} : undefined } as never); }, [router]);
   const refreshing = useWakeRefresh(queryClient, goHome);
 
+  const updatingVersion = useUpdatingVersion();
+
   useEffect(() => installTrace(queryClient, router), [queryClient, router]);
+
+  useEffect(() => {
+    // The page is on screen: the Fire TV app can drop its own loading screen.
+    try { window.StreamDeckNative?.pageReady?.(); } catch { /* old app */ }
+    debugLog("page", `Page started ${Math.round(performance.now())} ms after loading began; last restart: ${takeReloadReason()}`);
+    // A newly published version removes the old screen files: say so and cover the restart.
+    const missingFile = (message: string) => {
+      if (!isMissingScreenFile(message)) return;
+      noteReload("new version published: an old screen file is gone");
+      debugLog("page", "Restarting the page: new version published", message.slice(0, 160));
+      setUpdatingVersion(true);
+    };
+    const onPreloadError = (event: Event) => missingFile(String((event as Event & { payload?: { message?: string } }).payload?.message ?? "Failed to fetch dynamically imported module"));
+    const onRejection = (event: PromiseRejectionEvent) => missingFile(String((event.reason as { message?: string } | null)?.message ?? ""));
+    const onLeave = () => debugLog("page", `Page leaving ${window.location.pathname}`);
+    window.addEventListener("vite:preloadError", onPreloadError);
+    window.addEventListener("unhandledrejection", onRejection);
+    window.addEventListener("pagehide", onLeave);
+    // Keep Home's screen files ready, so returning to it later never needs a download.
+    const warm = window.setTimeout(() => {
+      const home = wakeTarget(Number.POSITIVE_INFINITY, window.location.pathname);
+      if (home && home !== window.location.pathname) void router.preloadRoute({ to: home }).catch(() => undefined);
+    }, 20_000);
+    return () => {
+      window.removeEventListener("vite:preloadError", onPreloadError);
+      window.removeEventListener("unhandledrejection", onRejection);
+      window.removeEventListener("pagehide", onLeave);
+      window.clearTimeout(warm);
+    };
+  }, [router]);
 
   useEffect(() => {
     // The auth client re-announces SIGNED_IN every time the page becomes visible
@@ -159,7 +194,7 @@ function RootComponent() {
         currentUser = nextUser;
         return;
       }
-      if (event === "SIGNED_OUT") trace("Sign-in event SIGNED_OUT on this device");
+      if (event === "SIGNED_OUT") { trace("Sign-in event SIGNED_OUT on this device"); void clearAccountEntries(); }
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       const changed = nextUser !== currentUser;
       currentUser = nextUser;
@@ -184,7 +219,8 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
-      {refreshing && <div role="status" aria-live="polite" className="pointer-events-none fixed left-1/2 top-3 z-[90] -translate-x-1/2 rounded-full border border-border bg-card px-4 py-1.5 text-sm shadow-lg">Refreshing…</div>}
+      {refreshing && <div role="status" aria-live="polite" className="pointer-events-none fixed left-1/2 top-3 z-[90] -translate-x-1/2 rounded-full border border-border bg-card px-4 py-1.5 text-sm shadow-lg">Updating your content…</div>}
+      {updatingVersion && <AppLoading reason="update" />}
       {!refreshing && updateReady && <div role="status" className="pointer-events-none fixed bottom-3 right-3 z-[90] rounded-full border border-border bg-card px-4 py-1.5 text-xs text-muted-foreground shadow">New version ready — use Check for updates</div>}
       <OfflineBanner />
       <Toaster position="top-center" />
