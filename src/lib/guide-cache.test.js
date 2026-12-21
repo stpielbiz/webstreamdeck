@@ -1,6 +1,6 @@
 import { describe, expect, test, jest } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { configureGuideCache, guideKey, GUIDE_TTL, GUIDE_RETRY_MS, GUIDE_RETENTION_MS, needsGuide, mergeGuideEntries, mergeNowNext, restoreGuideData, webGuideFreshFor } from "./guide-cache";
+import { configureGuideCache, guideKey, GUIDE_COVERAGE_MS, GUIDE_TTL, GUIDE_RETRY_MS, GUIDE_RETENTION_MS, needsGuide, mergeGuideEntries, mergeNowNext, restoreGuideData, webGuideFreshFor } from "./guide-cache";
 
 const now = Date.parse("2026-12-21T20:00:00Z");
 const programme = { title: "Parents' favourite show", start: new Date(now - 60000).toISOString(), end: new Date(now + 3600000).toISOString() };
@@ -10,8 +10,21 @@ describe("downloaded guide reuse", () => {
   test("fresh short listings do not download again on return", () => {
     expect(needsGuide(saved.channel1, now + 60000)).toBe(false);
     expect(needsGuide({ p: [{ ...programme, end: new Date(now + GUIDE_TTL + 1000).toISOString() }], at: now }, now + GUIDE_TTL)).toBe(true);
+    expect(GUIDE_RETRY_MS).toBe(6 * 3600000);
   });
-  test("missing coverage retries no sooner than 30 minutes", () => {
+  test("listings saved through tomorrow are not downloaded again the next day", () => {
+    const day = 24 * 3600000;
+    const throughTomorrow = { p: [programme, { ...programme, start: programme.end, end: new Date(now + 2 * day).toISOString() }], at: now };
+    expect(needsGuide(throughTomorrow, now + day)).toBe(false);
+    expect(needsGuide(throughTomorrow, now + 2 * day - GUIDE_COVERAGE_MS)).toBe(false);
+    expect(needsGuide(throughTomorrow, now + 2 * day - GUIDE_COVERAGE_MS + 1)).toBe(true);
+  });
+  test("a shorter refresh keeps the later listings already saved", () => {
+    const later = { title: "Tomorrow's show", start: new Date(now + 20 * 3600000).toISOString(), end: new Date(now + 21 * 3600000).toISOString() };
+    const merged = mergeGuideEntries({ channel1: { p: [programme, later], at: now } }, [{ channelId: "channel1", programmes: [programme] }], now + 60000);
+    expect(merged.channel1.p).toEqual([programme, later]);
+  });
+  test("channels without listings wait six hours before asking again", () => {
     expect(needsGuide({ p: [], at: now }, now + GUIDE_RETRY_MS - 1)).toBe(false);
     expect(needsGuide({ p: [], at: now }, now + GUIDE_RETRY_MS)).toBe(true);
     expect(needsGuide(undefined, now)).toBe(true);

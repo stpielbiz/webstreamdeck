@@ -19,10 +19,12 @@ import { useAppSearchFocus } from "@/lib/app-search";
 import { groupCatalogItems, type TitleGroup } from "@/lib/title-variants";
 import { resolveFranchise } from "@/lib/franchise.functions";
 import { searchTitlesByCast } from "@/lib/metadata.functions";
-import { lookupKeyFor } from "@/lib/title-key";
+import { castHitIndex, matchesCastHit, orderSearchMatches } from "@/lib/cast-match";
 import { FranchiseCard, FranchiseList, useFranchiseMatches } from "@/components/franchise-list";
 
-const LIMIT = 30;
+/** Every match up to this many is kept; only the first PAGE are drawn until "Show all". */
+const LIMIT = 100;
+const PAGE = 30;
 const STORAGE_KEY = "streamdeck-home-search";
 type Kind = "live" | "movie" | "series";
 
@@ -83,12 +85,19 @@ export function GlobalSearch() {
     }
     return out;
   };
-  const match = (kind: "movie" | "series" | "live", items?: CatalogItem[], cast?: Record<string, string[]>, grouped = false) => (grouped ? groupCatalogItems(items ?? []) : (items ?? []).map((item) => ({ key: item.id, item, variants: [], title: item.name, year: item.year ?? null }))).filter((group) =>
-    group.title.toLowerCase().includes(query)
-    || group.variants.some((variant) => variant.item.name.toLowerCase().includes(query))
-    || (query.length >= 3 && (cast?.[group.item.name] ?? []).some((actor) => actor.toLowerCase().includes(query)))
-    || (query.length >= 3 && kind !== "live" && (castHits.data?.[kind as "movie" | "series"] ?? []).includes(lookupKeyFor(group.item.name).key)),
-  ).slice(0, LIMIT);
+  const hits = useMemo(() => ({ movie: castHitIndex(castHits.data?.movie), series: castHitIndex(castHits.data?.series) }), [castHits.data]);
+  const match = (kind: Kind, items?: CatalogItem[], cast?: Record<string, string[]>, grouped = false) => orderSearchMatches(
+    grouped ? groupCatalogItems(items ?? []) : (items ?? []).map((item): TitleGroup => ({ key: item.id, item, variants: [], title: item.name, year: item.year ?? null })),
+    (group) => group.title.toLowerCase().includes(query) || group.variants.some((variant) => variant.item.name.toLowerCase().includes(query)),
+    (group) => query.length >= 3 && kind !== "live" && (
+      (cast?.[group.item.name] ?? []).some((actor) => actor.toLowerCase().includes(query))
+      || matchesCastHit(group.item.name, hits[kind])
+      || group.variants.some((variant) => matchesCastHit(variant.item.name, hits[kind]))
+    ),
+    LIMIT,
+  );
+  const [showAll, setShowAll] = useState<Kind | null>(null);
+  useEffect(() => setShowAll(null), [query]);
   const groups = useMemo(() => !enabled ? [
     { kind: "series" as const, title: "Shows", items: [] as TitleGroup[], loading: false },
     { kind: "movie" as const, title: "Movies", items: [] as TitleGroup[], loading: false },
@@ -155,7 +164,7 @@ export function GlobalSearch() {
               <h3 className="mb-1 font-display text-sm font-semibold text-primary">{group.title} <span className="text-xs font-normal text-muted-foreground">· {group.loading && group.items.length === 0 ? "searching…" : group.items.length}</span></h3>
               {group.items.length > 0 ? (
                 <ul className="divide-y divide-border rounded border border-border bg-card">
-                  {group.items.map((titleGroup, index) => {
+                  {(showAll === group.kind ? group.items : group.items.slice(0, PAGE)).map((titleGroup, index) => {
                     const item = titleGroup.item;
                     const favouriteVariant = titleGroup.variants.find((variant) => isFavorite(favorites.data, activeId, group.kind, variant.item.id));
                     const fav = !!favouriteVariant || isFavorite(favorites.data, activeId, group.kind, item.id);
@@ -197,6 +206,11 @@ export function GlobalSearch() {
                   })}
                 </ul>
               ) : !group.loading ? <p className="text-xs text-muted-foreground">No matches.</p> : null}
+              {group.items.length > PAGE && showAll !== group.kind && (
+                <Button type="button" size="sm" variant="secondary" data-tv-focus className="mt-2 h-8 focus:ring-2 focus:ring-primary" onClick={() => setShowAll(group.kind)}>
+                  Show all {group.items.length} {group.title.toLowerCase()}
+                </Button>
+              )}
             </div>
           ))}
         </div>

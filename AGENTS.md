@@ -42,3 +42,4 @@
 - Movie/episode writes use the shared progress-session guard before saving, renewing aging credentials and retrying a rejected bearer with the same input — native playback can suspend WebView token refresh.
 - Nothing-to-draw moments (sign-in restore, device-cache hydration, version swap) render the shared `AppLoading` screen (inline styles + SVG animation, so it paints before CSS/JS); page restarts record their reason through `noteReload` — blank screens were unexplained.
 - Home's small account lists (`ACCOUNT_KEYS` in device-cache.ts) are saved on-device, hydrated as stale so they always re-check, and cleared on sign-out — Home paints before the network answers.
+- Live TV guide rows are windowed and memoised (`GuideRow`), with the focused channel kept in a ref and published to state only after the remote pauses; channel guides are re-requested by remaining coverage (`needsGuide`), not age — per-key redraws and repeat downloads made Fire Stick navigation jerky.

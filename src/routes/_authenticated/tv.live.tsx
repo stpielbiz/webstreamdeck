@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GUIDE_SPAN, guideKey, mergeGuide, needsGuide, type GuideStore } from "@/lib/library-sync";
 import { waitForIdle } from "@/lib/background-gate";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ArrowLeft, Star, Tv, X } from "lucide-react";
 import { z } from "zod";
 import { normalizeSchedule } from "@/lib/epg-normalize";
@@ -44,7 +44,9 @@ function guideSlots(start: number): number {
   return Math.max(24, Math.ceil((end.getTime() - start) / (30 * 60_000)));
 }
 const ROW_HEIGHT = 48;
-const PAGE_SIZE = 40;
+/** Rows drawn above and below the ones on screen. */
+const OVERSCAN = 8;
+const FIRST_WINDOW = { start: 0, end: 40 };
 
 export const Route = createFileRoute("/_authenticated/tv/live")({
   validateSearch: z.object({ channel: z.string().optional() }),
@@ -185,7 +187,11 @@ function TvLive() {
   // is never handed to the player while the new one is still resolving.
   const [urlFor, setUrlFor] = useState<string | null>(null);
   const [clock, setClock] = useState(() => Date.now());
-  const [limit, setLimit] = useState(PAGE_SIZE);
+  // Only the rows on screen (plus a few around them) are drawn, however long the list is.
+  const [range, setRange] = useState(FIRST_WINDOW);
+  // The selected channel is tracked without redrawing; the screen catches up once the remote pauses.
+  const focusedRef = useRef<string | null>(null);
+  const focusPause = useRef<number | null>(null);
   const [search, setSearch] = useState("");
   useAppSearchFocus("live-search");
   const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set());
@@ -244,8 +250,14 @@ function TvLive() {
     return source.filter((item) => !term || item.name.toLocaleLowerCase().includes(term) || String(item.number ?? "").includes(term));
   }, [items.data, search, categoryId, recent.rows, favorites.data, activeId]);
   const visibleChannels = useMemo(
-    () => channels.slice(0, limit),
-    [channels, limit],
+    () => channels.slice(range.start, range.end),
+    [channels, range],
+  );
+  const channelCount = useRef(0);
+  channelCount.current = channels.length;
+  const favouriteChannelIds = useMemo(
+    () => new Set((favorites.data ?? []).filter((row) => row.playlistId === activeId && row.itemKind === "live").map((row) => row.itemId)),
+    [favorites.data, activeId],
   );
   const queryClient = useQueryClient();
   const guideStore = useQuery<GuideStore>({
@@ -321,14 +333,40 @@ function TvLive() {
   }, [channels, channel]);
 
   useEffect(() => {
-    if (visibleChannels.length === 0) {
+    if (channels.length === 0) {
+      focusedRef.current = null;
       setFocusedId(null);
       return;
     }
-    if (!focusedId || !visibleChannels.some((item) => item.id === focusedId)) {
-      setFocusedId(visibleChannels[0]?.id ?? null);
+    if (!focusedId || !channels.some((item) => item.id === focusedId)) {
+      focusedRef.current = channels[0]?.id ?? null;
+      setFocusedId(focusedRef.current);
     }
-  }, [visibleChannels, focusedId]);
+  }, [channels, focusedId]);
+
+  const syncRange = useCallback(() => {
+    const guide = guideRef.current;
+    const first = Math.floor((guide?.scrollTop ?? 0) / ROW_HEIGHT);
+    const count = Math.ceil((guide?.clientHeight || 900) / ROW_HEIGHT);
+    setRange((previous) =>
+      (previous.start === 0 || first - 3 >= previous.start) && first + count + 3 <= previous.end
+        ? previous
+        : { start: Math.max(0, first - OVERSCAN), end: first + count + OVERSCAN });
+  }, []);
+  const scrollFrame = useRef<number | null>(null);
+  const onGuideScroll = () => {
+    if (scrollFrame.current !== null) return;
+    scrollFrame.current = window.requestAnimationFrame(() => { scrollFrame.current = null; syncRange(); });
+  };
+  const resetList = () => {
+    guideRef.current?.scrollTo({ top: 0 });
+    setRange(FIRST_WINDOW);
+  };
+  useEffect(() => { syncRange(); }, [channels, syncRange]);
+  useEffect(() => () => {
+    if (scrollFrame.current !== null) window.cancelAnimationFrame(scrollFrame.current);
+    if (focusPause.current !== null) window.clearTimeout(focusPause.current);
+  }, []);
 
   useEffect(() => {
     if (!activeId || !selected) {
@@ -393,9 +431,9 @@ function TvLive() {
     if (focusTimer.current) window.clearTimeout(focusTimer.current);
     setCategoryId(id);
     setSearch("");
-    setLimit(PAGE_SIZE);
+    focusedRef.current = null;
     setFocusedId(null);
-    guideRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    resetList();
   };
 
   const revealCell = (cell: HTMLElement, first: boolean) => {
@@ -445,6 +483,9 @@ function TvLive() {
       const ri = rows.indexOf(row);
       const next = rows[ri + (event.key === "ArrowDown" ? 1 : -1)];
       if (!next) {
+        // The neighbouring row exists but isn't drawn yet: wait for it rather than leaving the list.
+        const at = Number(row.dataset["rowIndex"] ?? 0);
+        if (event.key === "ArrowUp" ? at > 0 : at < channelCount.current - 1) { syncRange(); return; }
         if (event.key === "ArrowUp") go(document.querySelector<HTMLElement>('[data-focus-key="live-search"]'));
         else go(guideRef.current?.querySelector<HTMLElement>("[data-guide-next]"));
         return;
@@ -458,7 +499,7 @@ function TvLive() {
   };
 
   const jumpToNow = () => {
-    const id = focusedId ?? visibleChannels[0]?.id;
+    const id = focusedRef.current ?? visibleChannels[0]?.id;
     guideRef.current?.scrollTo({ left: 0 });
     if (id) document.querySelector<HTMLElement>(`[data-focus-key="channel-${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   };
@@ -533,6 +574,7 @@ function TvLive() {
   const playChannel = (item: CatalogItem) => {
     debugLog("guide", "Starting channel full screen", { channel: item.id });
     trace("Guide: starting channel", { channel: item.id });
+    focusedRef.current = item.id;
     setFocusedId(item.id);
     lastChannel.current = item.id;
     lastSportCard.current = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-sport-card]")?.dataset["focusKey"] ?? null;
@@ -651,6 +693,33 @@ function TvLive() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items.data, activeId, recentList]);
+
+  // Rows keep the same handlers for their whole life, so moving the remote redraws nothing but the screen header.
+  const rowHandlers = useRef<GuideRowActions>(null!);
+  rowHandlers.current = {
+    play: playChannel,
+    menu: (item, programme) => {
+      if (programme) {
+        const st = Date.parse(programme.start ?? "");
+        const en = Date.parse(programme.end ?? "");
+        setMenuShow(en > Date.now() ? { title: programme.title, start: st, end: en } : null);
+      }
+      setMenuItem(item);
+    },
+    focusCell: (id, element, first) => {
+      focusedRef.current = id;
+      if (focusPause.current !== null) window.clearTimeout(focusPause.current);
+      focusPause.current = window.setTimeout(() => setFocusedId(id), 250);
+      revealCell(element, first);
+    },
+    imageFailed: (image) => setFailedImages((previous) => new Set(previous).add(image)),
+  };
+  const rowActions = useMemo<GuideRowActions>(() => ({
+    play: (item) => rowHandlers.current.play(item),
+    menu: (item, programme) => rowHandlers.current.menu(item, programme),
+    focusCell: (id, element, first) => rowHandlers.current.focusCell(id, element, first),
+    imageFailed: (image) => rowHandlers.current.imageFailed(image),
+  }), []);
 
   const focused = channels.find((item) => item.id === focusedId) ?? null;
   const focusedProgrammes = focused ? scheduleMap.get(focused.id) ?? [] : [];
@@ -785,7 +854,7 @@ function TvLive() {
         <section className="flex min-h-0 min-w-0 flex-col">
           <div data-tv-zone="live-actions" data-tv-zone-order="2" data-remote-row className="mb-2 flex shrink-0 items-center gap-2">
             <div className="relative min-w-0 flex-1">
-              <SearchField aria-label="Search all channels" placeholder="Search all channels" value={search} data-tv-focus data-app-search="true" data-focus-key="live-search" data-zone-entry="true" className="h-9 text-sm" onValueChange={(value) => { setSearch(value); setLimit(PAGE_SIZE); }} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); event.stopPropagation(); (document.querySelector<HTMLElement>('[data-focus-key="sports-first-card"]') ?? guideRef.current?.querySelector<HTMLElement>('[data-focus-key^="channel-"]'))?.focus(); } }} />
+              <SearchField aria-label="Search all channels" placeholder="Search all channels" value={search} data-tv-focus data-app-search="true" data-focus-key="live-search" data-zone-entry="true" className="h-9 text-sm" onValueChange={(value) => { setSearch(value); resetList(); }} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); event.stopPropagation(); (document.querySelector<HTMLElement>('[data-focus-key="sports-first-card"]') ?? guideRef.current?.querySelector<HTMLElement>('[data-focus-key^="channel-"]'))?.focus(); } }} />
             </div>
             <Button data-tv-focus size="sm" variant="secondary" onClick={jumpToNow}>Now</Button>
             <Button data-tv-focus variant="secondary" size="sm" disabled={updatingChannels} onClick={() => void updateChannels()}>{updatingChannels ? "Updating…" : "Update channels"}</Button>
@@ -798,7 +867,6 @@ function TvLive() {
               <p className="truncate text-xs text-muted-foreground">{currentProgramme ? `On now · ${currentProgramme.title}` : `${channels.length} ${searching ? "matches" : "channels"} · ${formatWindow(windowStart, windowStart + 3 * 60 * 60_000)}`}</p>
             </div>
             <div className="flex shrink-0 items-center gap-3">
-              {channels.length > PAGE_SIZE && <span className="text-xs tabular-nums text-muted-foreground">Showing {Math.min(limit, channels.length)} of {channels.length} channels</span>}
             </div>
           </div>
 
@@ -810,6 +878,7 @@ function TvLive() {
             data-tv-zone-order="3"
             data-horizontal-nav="true"
             onKeyDown={guideKeys}
+            onScroll={onGuideScroll}
             className="scrollbar-thin relative min-h-0 flex-1 overflow-auto overscroll-contain rounded border border-border bg-card"
             aria-label="Programme guide"
           >
@@ -830,73 +899,24 @@ function TvLive() {
 
             {(items.isLoading || (categoryId === FAVOURITES_CATEGORY && favorites.isLoading)) && <p className="sticky left-0 p-6 text-muted-foreground">Loading channels…</p>}
             {!items.isLoading && !(categoryId === FAVOURITES_CATEGORY && favorites.isLoading) && channels.length === 0 && <p className="sticky left-0 p-4 text-sm text-muted-foreground">{searching ? `No channels match “${search.trim()}”.` : categoryId === FAVOURITES_CATEGORY ? "No favourite channels in this playlist yet." : "No channels in this category."}</p>}
-            {!items.isLoading && visibleChannels.map((item, index) => {
-              const programmes = (scheduleMap.get(item.id) ?? []).filter((p) => { const st = Date.parse(p.start ?? ""); const en = Date.parse(p.end ?? ""); return Number.isFinite(st) && Number.isFinite(en) && en > windowStart && st < windowEnd; });
-              return (
-                <div key={item.id} data-guide-row className="flex min-w-max border-b border-border/60" style={{ height: ROW_HEIGHT }}
-                  onFocusCapture={() => { if (index >= limit - 10 && limit < channels.length) setLimit((value) => Math.min(channels.length, value + PAGE_SIZE)); }}
-                >
-                  <ChannelNameButton
-                    label={item.name}
-                    starred={isFavorite(favorites.data, activeId, "live", item.id)}
-                    onPlay={() => playChannel(item)}
-                    onToggleFavorite={() => setMenuItem(item)}
-                    className={cn(
-                      "sticky left-0 z-20 h-full w-[300px] shrink-0 justify-start gap-2 whitespace-normal rounded-none border-r border-border bg-card px-2 text-left focus-visible:z-30",
-                      focusedId === item.id && "bg-secondary",
-                    )}
-                  >
-                    <span className="w-6 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{item.number ?? index + 1}</span>
-                    {item.image && !failedImages.has(item.image) && <img src={item.image} alt="" loading="lazy" className="size-6 shrink-0 object-contain" onError={() => { const image = item.image; if (image) setFailedImages((previous) => new Set(previous).add(image)); }} />}
-                    <span className="min-w-0 flex-1 line-clamp-2 break-words text-xs font-semibold leading-4">{item.name}</span>
-                  </ChannelNameButton>
-                  <div className="relative h-full shrink-0 bg-muted/20" style={{ width: GUIDE_WIDTH }}>
-                    <div className="pointer-events-none absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${slots}, minmax(0, 1fr))` }}>
-                      {Array.from({ length: slots }).map((_, marker) => <span key={marker} className="border-r border-border/60" />)}
-                    </div>
-                    {programmes.length === 0 ? (
-                      <EmptyGuideButton onLongPress={() => setMenuItem(item)}
-                        variant="ghost"
-                        data-tv-focus
-                        data-zone-edge-left="true"
-                        data-zone-entry={index === 0 ? "true" : undefined}
-                        data-focus-key={`channel-${item.id}`}
-                        data-guide-cell
-                        data-start={windowStart}
-                        data-end={windowEnd}
-                        onFocus={(event) => { setFocusedId(item.id); revealCell(event.currentTarget, true); }}
-                        onClick={() => playChannel(item)}
-                        className="absolute inset-y-1 left-1 h-auto w-[716px] justify-start border border-border bg-secondary/60 px-2 text-xs text-muted-foreground"
-                      >
-                        No programme information
-                      </EmptyGuideButton>
-                    ) : programmes.map((programme, programmeIndex) => (
-                      <ProgrammeCell
-                        key={`${programme.start}-${programmeIndex}`}
-                        programme={programme}
-                        windowStart={windowStart}
-                        windowEnd={windowEnd}
-                        guideWidth={GUIDE_WIDTH}
-                        first={programmeIndex === 0}
-                        focusKey={programmeIndex === 0 ? `channel-${item.id}` : undefined}
-                        zoneEntry={index === 0 && programmeIndex === 0}
-                        onFocus={(element) => { setFocusedId(item.id); revealCell(element, programmeIndex === 0); }}
-                        onSelect={() => playChannel(item)}
-                        onLongPress={() => {
-                          const st = Date.parse(programme.start ?? "");
-                          const en = Date.parse(programme.end ?? "");
-                          setMenuShow(en > Date.now() ? { title: programme.title, start: st, end: en } : null);
-                          setMenuItem(item);
-                        }}
-                      />
-                    ))}
-                    {clock >= windowStart && clock <= windowEnd && (
-                      <span className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary" style={{ left: markerLeft }} aria-hidden="true" />
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            {!items.isLoading && range.start > 0 && <div aria-hidden="true" style={{ height: range.start * ROW_HEIGHT }} />}
+            {!items.isLoading && visibleChannels.map((item, offset) => (
+              <GuideRow
+                key={item.id}
+                item={item}
+                index={range.start + offset}
+                programmes={scheduleMap.get(item.id)}
+                windowStart={windowStart}
+                windowEnd={windowEnd}
+                guideWidth={GUIDE_WIDTH}
+                starred={favouriteChannelIds.has(item.id)}
+                showImage={!!item.image && !failedImages.has(item.image)}
+                zoneEntry={offset === 0}
+                markerLeft={clock >= windowStart && clock <= windowEnd ? markerLeft : null}
+                actions={rowActions}
+              />
+            ))}
+            {!items.isLoading && channels.length > range.end && <div aria-hidden="true" style={{ height: (channels.length - range.end) * ROW_HEIGHT }} />}
           </div>
         </section>
       </div>
@@ -948,6 +968,97 @@ function TvLive() {
     </TvShell>
   );
 }
+
+interface GuideRowActions {
+  play: (item: CatalogItem) => void;
+  menu: (item: CatalogItem, programme?: Programme) => void;
+  focusCell: (id: string, element: HTMLElement, first: boolean) => void;
+  imageFailed: (image: string) => void;
+}
+
+/** One channel line of the guide. Memoised: it redraws only when its own channel or listings change. */
+const GuideRow = memo(function GuideRow({
+  item,
+  index,
+  programmes: saved,
+  windowStart,
+  windowEnd,
+  guideWidth,
+  starred,
+  showImage,
+  zoneEntry,
+  markerLeft,
+  actions,
+}: {
+  item: CatalogItem;
+  index: number;
+  programmes: Programme[] | undefined;
+  windowStart: number;
+  windowEnd: number;
+  guideWidth: number;
+  starred: boolean;
+  showImage: boolean;
+  zoneEntry: boolean;
+  markerLeft: number | null;
+  actions: GuideRowActions;
+}) {
+  const programmes = useMemo(
+    () => (saved ?? []).filter((p) => { const st = Date.parse(p.start ?? ""); const en = Date.parse(p.end ?? ""); return Number.isFinite(st) && Number.isFinite(en) && en > windowStart && st < windowEnd; }),
+    [saved, windowStart, windowEnd],
+  );
+  return (
+    <div data-guide-row data-row-index={index} className="group/row flex min-w-max border-b border-border/60" style={{ height: ROW_HEIGHT }}>
+      <ChannelNameButton
+        label={item.name}
+        starred={starred}
+        onPlay={() => actions.play(item)}
+        onToggleFavorite={() => actions.menu(item)}
+        className="sticky left-0 z-20 h-full w-[300px] shrink-0 justify-start gap-2 whitespace-normal rounded-none border-r border-border bg-card px-2 text-left focus-visible:z-30 group-focus-within/row:bg-secondary"
+      >
+        <span className="w-6 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{item.number ?? index + 1}</span>
+        {showImage && item.image && <img src={item.image} alt="" loading="lazy" className="size-6 shrink-0 object-contain" onError={() => { if (item.image) actions.imageFailed(item.image); }} />}
+        <span className="min-w-0 flex-1 line-clamp-2 break-words text-xs font-semibold leading-4">{item.name}</span>
+      </ChannelNameButton>
+      <div
+        className="relative h-full shrink-0 bg-muted/20"
+        style={{ width: guideWidth, backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${SLOT_WIDTH - 1}px, color-mix(in oklab, var(--border) 60%, transparent) ${SLOT_WIDTH - 1}px, color-mix(in oklab, var(--border) 60%, transparent) ${SLOT_WIDTH}px)` }}
+      >
+        {programmes.length === 0 ? (
+          <EmptyGuideButton onLongPress={() => actions.menu(item)}
+            variant="ghost"
+            data-tv-focus
+            data-zone-edge-left="true"
+            data-zone-entry={zoneEntry ? "true" : undefined}
+            data-focus-key={`channel-${item.id}`}
+            data-guide-cell
+            data-start={windowStart}
+            data-end={windowEnd}
+            onFocus={(event) => actions.focusCell(item.id, event.currentTarget, true)}
+            onClick={() => actions.play(item)}
+            className="absolute inset-y-1 left-1 h-auto w-[716px] justify-start border border-border bg-secondary/60 px-2 text-xs text-muted-foreground"
+          >
+            No programme information
+          </EmptyGuideButton>
+        ) : programmes.map((programme, programmeIndex) => (
+          <ProgrammeCell
+            key={`${programme.start}-${programmeIndex}`}
+            programme={programme}
+            windowStart={windowStart}
+            windowEnd={windowEnd}
+            guideWidth={guideWidth}
+            first={programmeIndex === 0}
+            focusKey={programmeIndex === 0 ? `channel-${item.id}` : undefined}
+            zoneEntry={zoneEntry && programmeIndex === 0}
+            onFocus={(element) => actions.focusCell(item.id, element, programmeIndex === 0)}
+            onSelect={() => actions.play(item)}
+            onLongPress={() => actions.menu(item, programme)}
+          />
+        ))}
+        {markerLeft !== null && <span className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary" style={{ left: markerLeft }} aria-hidden="true" />}
+      </div>
+    </div>
+  );
+});
 
 function ProgrammeCell({
   programme,

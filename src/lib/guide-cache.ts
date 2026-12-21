@@ -2,7 +2,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { Programme, NowNext } from "./iptv-types";
 
 export const GUIDE_TTL = 4 * 60 * 60_000;
-export const GUIDE_RETRY_MS = 30 * 60_000;
+export const GUIDE_RETRY_MS = 6 * 60 * 60_000;
+/** Saved listings reaching this far ahead are not requested again, whatever their age. */
+export const GUIDE_COVERAGE_MS = 6 * 60 * 60_000;
 export const GUIDE_RETENTION_MS = 12 * 60 * 60_000;
 export const guideCacheOptions = { staleTime: Infinity, gcTime: GUIDE_RETENTION_MS, structuralSharing: false } as const;
 export type GuideStore = Record<string, { p: Programme[]; at: number }>;
@@ -31,13 +33,22 @@ export function mergeNowNext(old: NowNext[] | undefined, result: NowNext[], now 
   return Array.from(map.values());
 }
 
+/**
+ * Listings already on the device are downloaded once: a channel is asked again
+ * only when what is saved stops short of the next few hours.
+ */
 export function needsGuide(saved: GuideStore[string] | undefined, now = Date.now()): boolean {
   if (!saved) return true;
-  const usable = saved.p.some((p) => Date.parse(p.end ?? "") > now);
-  return now - saved.at >= (usable ? GUIDE_TTL : GUIDE_RETRY_MS);
+  let latest = 0;
+  for (const p of saved.p) {
+    const end = Date.parse(p.end ?? "");
+    if (end > latest) latest = end;
+  }
+  if (latest >= now + GUIDE_COVERAGE_MS) return false;
+  return now - saved.at >= (latest > now ? GUIDE_TTL : GUIDE_RETRY_MS);
 }
 
-/** An empty/failed provider response must not erase usable saved listings. */
+/** An empty/failed provider response must not erase usable saved listings; a shorter one keeps what was saved beyond it. */
 export function mergeGuideEntries(old: GuideStore | undefined, entries: { channelId: string; programmes: Programme[] }[], now = Date.now()): GuideStore {
   const next: GuideStore = {};
   for (const [id, value] of Object.entries(old ?? {})) {
@@ -45,7 +56,10 @@ export function mergeGuideEntries(old: GuideStore | undefined, entries: { channe
   }
   for (const entry of entries) {
     const usable = entry.programmes.filter((p) => Date.parse(p.end ?? "") > now);
-    next[entry.channelId] = { p: usable.length ? usable : (next[entry.channelId]?.p ?? []), at: now };
+    const kept = next[entry.channelId]?.p ?? [];
+    if (!usable.length) { next[entry.channelId] = { p: kept, at: now }; continue; }
+    const covered = Math.max(...usable.map((p) => Date.parse(p.end ?? "")));
+    next[entry.channelId] = { p: [...usable, ...kept.filter((p) => Date.parse(p.start ?? "") >= covered)], at: now };
   }
   return next;
 }

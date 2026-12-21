@@ -26,3 +26,4 @@
 - [done] "Preparing your content" loading screen instead of a blank screen (start, wake, version swap), restart reasons logged, Home shown from saved lists first; Fire TV app part needs the next app release
 
 - [done] Keep guide data on return: 12-hour retention, local restoration, short-listing reuse, web guide consistency and regression checks; real-guide browser/Fire TV verification unavailable (available account expired with no playlist)
+- [done] Live TV draws only on-screen channel rows and moves without redrawing the list; guide re-downloaded only when saved listings run short; actor search lists all matches
