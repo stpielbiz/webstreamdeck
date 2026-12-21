@@ -24,3 +24,5 @@
 - [done] Brand renamed to Streamivo everywhere it is shown (site titles, page copy, wordmarks, TV shell, download page, app name and update dialogs); internal names kept so existing installs and saved data keep working
 - [done] TV home opens with the remote on the Home menu entry (highlighted, still not selectable); Right goes into the home content at the first tile instead of the search box
 - [done] "Preparing your content" loading screen instead of a blank screen (start, wake, version swap), restart reasons logged, Home shown from saved lists first; Fire TV app part needs the next app release
+
+- [done] Keep guide data on return: 12-hour retention, local restoration, short-listing reuse, web guide consistency and regression checks; real-guide browser/Fire TV verification unavailable (available account expired with no playlist)

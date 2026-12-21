@@ -1,5 +1,6 @@
 import { favouriteCategoryIdSet, matchingCategoryRows } from "@/lib/category-favourites";
-import { SAVED_DETAILS_TTL } from "@/lib/device-cache";
+import { SAVED_DETAILS_TTL, restoreDeviceGuide } from "@/lib/device-cache";
+import { guideCacheOptions } from "@/lib/guide-cache";
 import { useGetCategories, useGetItems, useGetSchedules, useGetPlayback } from "@/lib/device-provider";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -249,9 +250,9 @@ function TvLive() {
   const queryClient = useQueryClient();
   const guideStore = useQuery<GuideStore>({
     queryKey: guideKey(activeId),
-    queryFn: () => queryClient.getQueryData<GuideStore>(guideKey(activeId)) ?? {},
+    queryFn: () => restoreDeviceGuide(queryClient, activeId!),
     enabled: !!activeId,
-    staleTime: Infinity,
+    ...guideCacheOptions,
   });
   // Guide details load in small batches around the focused channel, only
   // after the remote pauses and the device is idle, so scrolling never waits.
@@ -262,7 +263,8 @@ function TvLive() {
     if (!activeId || visibleChannels.length === 0) return;
     let cancelled = false;
     const timer = window.setTimeout(async () => {
-      const store = queryClient.getQueryData<GuideStore>(guideKey(activeId)) ?? {};
+      const store = await restoreDeviceGuide(queryClient, activeId);
+      if (cancelled) return;
       const at = Math.max(0, visibleChannels.findIndex((item) => item.id === focusedId));
       const batch = visibleChannels
         .map((item, index) => ({ item, distance: index >= at ? index - at : (at - index) * 2 }))
@@ -271,6 +273,7 @@ function TvLive() {
         .slice(0, 10)
         .map(({ item }) => item.id);
       if (batch.length === 0) return;
+      debugLog("guide", "Visible guide refresh needed", { saved: Object.keys(store).length, due: batch.length });
       await waitForIdle(() => cancelled);
       if (cancelled) return;
       batch.forEach((id) => requestedRef.current.add(id));
@@ -278,8 +281,10 @@ function TvLive() {
         const now = Date.now();
         const result = await fetchSchedules({ data: { playlistId: activeId, channelIds: batch, start: new Date(now - 60 * 60_000).toISOString(), end: new Date(now + GUIDE_SPAN).toISOString() } });
         await waitForIdle(() => cancelled);
+        if (cancelled) return;
         const answered = new Set(result.map((entry) => entry.channelId));
         mergeGuide(queryClient, activeId, [...result, ...batch.filter((id) => !answered.has(id)).map((channelId) => ({ channelId, programmes: [] }))]);
+        debugLog("guide", "Visible guide refreshed", { requested: batch.length, answered: result.filter((entry) => entry.programmes.length > 0).length });
       } catch {
         batch.forEach((id) => requestedRef.current.delete(id));
       }

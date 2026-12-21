@@ -1,6 +1,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { backgroundBusy } from "@/lib/background-gate";
 import { debugLog, trace } from "@/lib/debug-log";
+import { guideKey, restoreGuideData, type GuideStore } from "@/lib/guide-cache";
 
 /**
  * On-device library cache (IndexedDB). Saved provider data is loaded into the
@@ -28,6 +29,7 @@ const PERSISTED = new Set([
   "global-search-movie",
   "global-search-series",
   "device-guide",
+  "web-guide",
   "movie",
   "series",
   "title-metadata-one",
@@ -112,6 +114,32 @@ function shouldPersist(queryKey: QueryKey) {
   return typeof queryKey[0] === "string" && PERSISTED.has(queryKey[0]);
 }
 
+/** Read only the active guide (or web schedule), not the other libraries. */
+export async function readDeviceEntry<T>(queryKey: QueryKey): Promise<{ data: T; at: number } | undefined> {
+  const db = await openDb();
+  if (!db) return undefined;
+  return new Promise((resolve) => {
+    try {
+      const request = db.transaction(STORE, "readonly").objectStore(STORE).get(JSON.stringify(queryKey));
+      request.onsuccess = () => {
+        const entry = request.result as Entry | undefined;
+        resolve(entry && Date.now() - entry.at <= MAX_AGE ? { data: entry.data as T, at: entry.at } : undefined);
+      };
+      request.onerror = () => resolve(undefined);
+    } catch { resolve(undefined); }
+  });
+}
+
+export async function restoreDeviceGuide(client: QueryClient, playlistId: string): Promise<GuideStore> {
+  const started = performance.now();
+  const before = client.getQueryData<GuideStore>(guideKey(playlistId));
+  const data = await restoreGuideData(client, playlistId, () => readDeviceEntry<GuideStore>(guideKey(playlistId)));
+  if (!before || !Object.keys(before).length) {
+    debugLog("guide", "Guide restored from device", { channels: Object.keys(data).length, ms: Math.round(performance.now() - started) });
+  }
+  return data;
+}
+
 async function deleteKeys(keys: string[]) {
   const db = await openDb();
   if (!db) return;
@@ -159,10 +187,15 @@ export function hydrateDeviceCache(client: QueryClient): Promise<void> {
       pending.set(id, window.setTimeout(() => {
         if (backgroundBusy()) { pending.delete(id); schedule(query, 5_000); return; }
         pending.delete(id);
-        void writeEntry(query.queryKey, query.state.data, query.state.dataUpdatedAt);
+        // A queued Query object may have been discarded/replaced while away.
+        const latest = client.getQueryState(query.queryKey);
+        if (latest?.data !== undefined) void writeEntry(query.queryKey, latest.data, latest.dataUpdatedAt);
       }, delay));
     };
     client.getQueryCache().subscribe((event) => {
+      if (event.type === "removed" && event.query.queryKey[0] === "device-guide") {
+        debugLog("guide", "Guide left memory", { channels: Object.keys((event.query.state.data ?? {}) as GuideStore).length });
+      }
       if (event.type !== "updated" || event.action.type !== "success") return;
       const query = event.query;
       if (!shouldPersist(query.queryKey)) return;

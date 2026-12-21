@@ -1,5 +1,7 @@
 import { useGetCategories, useGetItems, useGetSchedules } from "@/lib/device-provider";
-import { clearPlaylistEntries, isTruncatedCatalogue } from "@/lib/device-cache";
+import { clearPlaylistEntries, isTruncatedCatalogue, restoreDeviceGuide } from "@/lib/device-cache";
+import { GUIDE_TTL, guideKey, mergeGuideEntries, needsGuide, type GuideStore } from "@/lib/guide-cache";
+export { GUIDE_TTL, guideKey, needsGuide, type GuideStore } from "@/lib/guide-cache";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -14,35 +16,13 @@ import { backgroundBusy, waitForIdle, yieldToPage } from "@/lib/background-gate"
 import { debugLog, trace } from "@/lib/debug-log";
 import { libraryDownloads, type AutomaticLibraryScope } from "@/lib/library-scope";
 
-export const GUIDE_TTL = 4 * 60 * 60_000;
 const LIBRARY_TTL = 12 * 60 * 60_000;
 export const GUIDE_SPAN = 48 * 60 * 60_000;
 const GUIDE_BATCH = 40;
 const GUIDE_MAX_CHANNELS = 1500;
 
-/** Saved guide: channelId -> programmes + when they were fetched. */
-export type GuideStore = Record<string, { p: Programme[]; at: number }>;
-export const guideKey = (playlistId: string | null) => ["device-guide", playlistId] as const;
-
-/** A channel needs fetching when nothing is saved or its saved programmes end within 3 hours. */
-export function needsGuide(saved: { p: Programme[]; at: number } | undefined, now = Date.now()): boolean {
-  if (!saved) return true;
-  if (saved.p.length === 0) return now - saved.at > GUIDE_TTL;
-  const last = Math.max(...saved.p.map((programme) => Date.parse(programme.end ?? "") || 0));
-  return last - now < 3 * 60 * 60_000;
-}
-
 export function mergeGuide(client: QueryClient, playlistId: string, entries: { channelId: string; programmes: Programme[] }[]) {
-  const now = Date.now();
-  client.setQueryData<GuideStore>(guideKey(playlistId), (old) => {
-    const next: GuideStore = {};
-    // Drop finished programmes so the saved guide stays small.
-    for (const [id, value] of Object.entries(old ?? {})) {
-      next[id] = { at: value.at, p: value.p.filter((programme) => Date.parse(programme.end ?? "") > now) };
-    }
-    for (const entry of entries) next[entry.channelId] = { p: entry.programmes, at: now };
-    return next;
-  });
+  client.setQueryData<GuideStore>(guideKey(playlistId), (old) => mergeGuideEntries(old, entries));
 }
 
 export interface SyncStatus { running: boolean; done: number; total: number; firstLoad?: boolean }
@@ -294,9 +274,11 @@ export function useLibrarySync(playlistId: string | null, auto = true, scope: Au
       if (cancelled || !loadLive || !channels?.length) { finish(); return; }
 
       // Guide: only channels missing from the saved copy or older than the TTL.
-      const store = client.getQueryData<GuideStore>(guideKey(playlistId)) ?? {};
+      const store = force ? (client.getQueryData<GuideStore>(guideKey(playlistId)) ?? {}) : await restoreDeviceGuide(client, playlistId);
+      if (cancelled) return;
       const now = Date.now();
       const due = channels.slice(0, GUIDE_MAX_CHANNELS).map((c) => c.id).filter((id) => needsGuide(store[id], now));
+      debugLog("guide", "Guide freshness checked", { saved: Object.keys(store).length, due: due.length });
       if (due.length === 0) { finish(); return; }
       setStatus({ running: true, done: 0, total: due.length, firstLoad: first });
       phase("TV guide", 0, due.length);

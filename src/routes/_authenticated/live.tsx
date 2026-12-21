@@ -1,8 +1,9 @@
-import { SAVED_DETAILS_TTL } from "@/lib/device-cache";
+import { SAVED_DETAILS_TTL, readDeviceEntry } from "@/lib/device-cache";
+import { GUIDE_RETENTION_MS, mergeNowNext, needsGuide, webGuideFreshFor, type WebGuideStore } from "@/lib/guide-cache";
 import { favouriteCategoryIdSet, matchingCategoryRows } from "@/lib/category-favourites";
 import { useGetCategories, useGetItems, useGetNowNext, useGetPlayback } from "@/lib/device-provider";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, Star, Tv } from "lucide-react";
@@ -151,6 +152,7 @@ function ChannelRow({
 }
 
 function LivePage() {
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { channel: channelFromUrl } = Route.useSearch();
   const { activeId, playlists } = usePlaylists();
@@ -225,18 +227,33 @@ function LivePage() {
     [channels.data, isRecent, isFavourites, search, recent.rows, favorites.data, activeId],
   );
 
+  const epgKey = ["web-guide", activeId, visible.slice(0, 40).map((item) => item.id).join(",")] as const;
   const epg = useQuery({
-    queryKey: ["nownext", activeId, visible.slice(0, 40).map((item) => item.id).join(",")],
-    queryFn: () =>
-      fetchNowNext({
-        data: { playlistId: activeId!, channelIds: visible.slice(0, 40).map((item) => item.id) },
-      }),
+    queryKey: epgKey,
+    queryFn: async () => {
+      const saved = queryClient.getQueryData<WebGuideStore>(epgKey) ?? (await readDeviceEntry<WebGuideStore>(epgKey))?.data;
+      const ids = visible.slice(0, 40).map((item) => item.id);
+      const due = ids.filter((id) => {
+        const row = saved?.rows.find((entry) => entry.channelId === id);
+        return needsGuide(row && saved ? { p: [row.now, row.next].filter((p) => p !== null), at: saved.at } : undefined);
+      });
+      if (saved && due.length === 0) return saved;
+      if (saved) queryClient.setQueryData(epgKey, saved, { updatedAt: saved.at });
+      try {
+        const result = await fetchNowNext({ data: { playlistId: activeId!, channelIds: due } });
+        return { rows: mergeNowNext(saved?.rows, result), at: Date.now() };
+      } catch (error) {
+        if (saved) return saved;
+        throw error;
+      }
+    },
     enabled: !!activeId && visible.length > 0,
-    staleTime: 5 * 60_000,
+    staleTime: (query) => webGuideFreshFor(query.state.data, Date.now(), query.state.dataUpdatedAt),
+    gcTime: GUIDE_RETENTION_MS,
   });
 
   const epgMap = useMemo(
-    () => new Map((epg.data ?? []).map((entry) => [entry.channelId, entry])),
+    () => new Map((epg.data?.rows ?? []).map((entry) => [entry.channelId, entry])),
     [epg.data],
   );
 
