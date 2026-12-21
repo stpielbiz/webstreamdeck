@@ -117,18 +117,13 @@ export const searchTitlesByCast = createServerFn({ method: "POST" })
     z.object({ query: z.string().min(2).max(100) }).parse(input),
   )
   .handler(async ({ data, context }): Promise<{ movie: string[]; series: string[] }> => {
-    const pattern = `%${data.query.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-    const fetch = async (kind: "movie" | "series") => {
-      const { data: rows, error } = await context.supabase
-        .from("title_metadata")
-        .select("lookup_key")
-        .eq("item_kind", kind)
-        .filter("cast_names::text", "ilike", pattern)
-        .limit(500);
-      if (error) throw new Error(error.message);
-      return (rows ?? []).map((row) => row.lookup_key as string);
-    };
-    const [movie, series] = await Promise.all([fetch("movie"), fetch("series")]);
+    // Array columns cannot be matched with a plain filter; the database
+    // function searches inside each saved cast list.
+    const { data: rows, error } = await context.supabase.rpc("search_titles_by_cast", { q: data.query });
+    if (error) throw new Error(error.message);
+    const movie: string[] = [];
+    const series: string[] = [];
+    for (const row of rows ?? []) (row.item_kind === "series" ? series : movie).push(row.lookup_key);
     return { movie, series };
   });
 

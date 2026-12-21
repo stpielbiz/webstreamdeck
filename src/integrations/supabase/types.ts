@@ -23,6 +23,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           expires_at?: string | null
@@ -53,6 +54,7 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           approved_at?: string | null
           code: string
@@ -88,6 +90,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -124,16 +127,17 @@ export type Database = {
           franchise_name: string | null
           has_story_order: boolean
           lookup_key: string
-          members: Json
+          members: NonNullable<Json>
           source: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           franchise_name?: string | null
           has_story_order?: boolean
           lookup_key: string
-          members?: Json
+          members?: NonNullable<Json>
           source?: string
           updated_at?: string
         }
@@ -142,7 +146,7 @@ export type Database = {
           franchise_name?: string | null
           has_story_order?: boolean
           lookup_key?: string
-          members?: Json
+          members?: NonNullable<Json>
           source?: string
           updated_at?: string
         }
@@ -162,6 +166,7 @@ export type Database = {
           user_id: string
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           epg_url?: string | null
@@ -200,6 +205,7 @@ export type Database = {
           user_id: string
           watched_at: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           item_id: string
@@ -235,17 +241,18 @@ export type Database = {
           franchise_name: string
           has_story_order: boolean
           id: string
-          members: Json
+          members: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           franchise_key: string
           franchise_name: string
           has_story_order?: boolean
           id?: string
-          members?: Json
+          members?: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
@@ -255,7 +262,7 @@ export type Database = {
           franchise_name?: string
           has_story_order?: boolean
           id?: string
-          members?: Json
+          members?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -266,15 +273,16 @@ export type Database = {
           code: string
           created_at: string
           device: string | null
-          entries: Json
+          entries: NonNullable<Json>
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
           device?: string | null
-          entries?: Json
+          entries?: NonNullable<Json>
           id?: string
           user_id: string
         }
@@ -282,7 +290,7 @@ export type Database = {
           code?: string
           created_at?: string
           device?: string | null
-          entries?: Json
+          entries?: NonNullable<Json>
           id?: string
           user_id?: string
         }
@@ -299,6 +307,7 @@ export type Database = {
           title: string
           year: number | null
         }
+        ComputedFields: never
         Insert: {
           fetched_at?: string
           id?: string
@@ -339,6 +348,7 @@ export type Database = {
           updated_at: string
           year: number | null
         }
+        ComputedFields: never
         Insert: {
           backdrop_url?: string | null
           cast_checked?: boolean
@@ -382,6 +392,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -406,6 +417,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           background_updates?: boolean
           screen_size?: string
@@ -444,6 +456,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           completed?: boolean
           duration_seconds?: number | null
@@ -493,7 +506,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      claim_transfer_sent: { Args: never; Returns: string }
+      claim_transfer_sent: { Args: Record<PropertyKey, never>; Returns: string }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -511,6 +524,13 @@ export type Database = {
           poster_url: string
           title: string
           viewers: number
+        }[]
+      }
+      search_titles_by_cast: {
+        Args: { q: string }
+        Returns: {
+          item_kind: string
+          lookup_key: string
         }[]
       }
     }

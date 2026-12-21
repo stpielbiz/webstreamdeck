@@ -78,6 +78,10 @@ export function GlobalSearch() {
     enabled: enabled && query.length >= 3,
     staleTime: 30 * 60_000,
   });
+  // A failed actor lookup must not pass unnoticed: results would silently be incomplete.
+  useEffect(() => {
+    if (castHits.error) console.warn(`[search] Actor lookup failed for "${query}": ${castHits.error.message}`);
+  }, [castHits.error, query]);
   const castFor = (kind: "movie" | "series") => {
     const out: Record<string, string[]> = {};
     for (const [, data] of client.getQueriesData<Record<string, { cast?: string[] }>>({ queryKey: ["cached-title-metadata", activeId, kind] })) {
