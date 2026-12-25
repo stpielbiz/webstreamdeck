@@ -2,8 +2,8 @@
  * Smart title enrichment.
  *
  * Provider titles look like "EN - The Undeserving (2026)" or "NF - Black Mass".
- * We normalise them, look them up in TMDB when a key is available, and fall
- * back to a Lovable AI classification for anything TMDB does not know.
+ * We normalise them and look them up in TMDB when a key is available.
+ * Unknown titles are saved without details; title enrichment never uses AI.
  * Everything is cached in `title_metadata` so a title is only resolved once.
  */
 
@@ -134,157 +134,6 @@ async function tmdbLookup(
   };
 }
 
-const AI_GENRES = [
-  "Action",
-  "Adventure",
-  "Animation",
-  "Comedy",
-  "Crime",
-  "Documentary",
-  "Drama",
-  "Family",
-  "Fantasy",
-  "History",
-  "Horror",
-  "Music",
-  "Mystery",
-  "Romance",
-  "Sci-Fi",
-  "Sports",
-  "Thriller",
-  "War",
-  "Western",
-  "Reality",
-  "Kids",
-  "Unknown",
-];
-
-interface AiClassification {
-  index: number;
-  genres: string[];
-  year: number | null;
-  cast: string[];
-}
-
-/** Classify a batch of titles with Lovable AI when TMDB has no match. */
-async function aiClassify(
-  apiKey: string,
-  titles: { title: string; year: number | null }[],
-  kind: "movie" | "series",
-): Promise<Map<number, AiClassification>> {
-  const out = new Map<number, AiClassification>();
-  if (titles.length === 0) return out;
-
-  const list = titles
-    .map((entry, index) => `${index}. ${entry.title}${entry.year ? ` (${entry.year})` : ""}`)
-    .join("\n");
-
-  const body = {
-    model: "openai/gpt-6-astra",
-    stream: true,
-    reasoning: { effort: "low" as const },
-    instructions:
-      `You classify ${kind === "movie" ? "films" : "TV shows"} by genre. For each numbered ` +
-      `title, return one to three genres chosen only from this list: ${AI_GENRES.join(", ")}. ` +
-      `Use "Unknown" when you do not recognise the title. Return the release year when you ` +
-      `know it, otherwise null. Return up to 6 top-billed actors in "cast" when you know them, ` +
-      `otherwise an empty array. Return one entry per input index.`,
-    input: list,
-    text: {
-      format: {
-        type: "json_schema" as const,
-        name: "classification",
-        strict: true,
-        schema: {
-          type: "object",
-          additionalProperties: false,
-          properties: {
-            items: {
-              type: "array",
-              items: {
-                type: "object",
-                additionalProperties: false,
-                properties: {
-                  index: { type: "number" },
-                  genres: { type: "array", items: { type: "string", enum: AI_GENRES } },
-                  year: { type: ["number", "null"] },
-                  cast: { type: "array", items: { type: "string" } },
-                },
-                required: ["index", "genres", "year", "cast"],
-              },
-            },
-          },
-          required: ["items"],
-        },
-      },
-    },
-  };
-
-  let response: Response;
-  try {
-    response = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Lovable-API-Key": apiKey,
-        "X-Lovable-AIG-SDK": "fetch",
-      },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    return out;
-  }
-  if (!response.ok || !response.body) return out;
-
-  // Accumulate the streamed output text.
-  let text = "";
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    buffer += decoder.decode(chunk.value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
-      try {
-        const event = JSON.parse(payload) as {
-          type?: string;
-          delta?: string;
-          response?: { output_text?: string };
-        };
-        if (event.type === "response.output_text.delta" && typeof event.delta === "string") {
-          text += event.delta;
-        } else if (event.type === "response.completed" && event.response?.output_text) {
-          if (!text) text = event.response.output_text;
-        }
-      } catch {
-        // Ignore keep-alive and unparsable events.
-      }
-    }
-  }
-
-  try {
-    const parsed = JSON.parse(text) as { items?: AiClassification[] };
-    for (const entry of parsed.items ?? []) {
-      if (typeof entry.index !== "number") continue;
-      const genres = (entry.genres ?? []).filter((genre) => genre && genre !== "Unknown");
-      const cast = Array.isArray(entry.cast) ? entry.cast.filter((n) => typeof n === "string" && n.trim()).slice(0, 8) : [];
-      out.set(entry.index, { index: entry.index, genres, year: entry.year ?? null, cast });
-    }
-  } catch {
-    return out;
-  }
-
-  return out;
-}
-
-const AI_BATCH = 25;
-
 type AdminClient = {
   from: (table: "title_metadata") => {
     select: (columns: string) => {
@@ -312,13 +161,13 @@ interface CachedRow {
 
 /**
  * Resolve metadata for a list of provider titles: cache first, then TMDB,
- * then a single AI batch for the leftovers. Newly resolved rows are cached.
+ * then save unmatched titles without details. Newly resolved rows are cached.
  */
 export async function resolveTitles(
   admin: AdminClient,
   names: string[],
   kind: "movie" | "series",
-  keys: { tmdb?: string | undefined; lovable?: string | undefined },
+  keys: { tmdb?: string | undefined },
 ): Promise<Record<string, TitleMetadata>> {
   const wanted = new Map<string, { title: string; year: number | null }>();
   const byName = new Map<string, string>();
@@ -412,30 +261,23 @@ export async function resolveTitles(
     stillMissing.push(...missing);
   }
 
-  // AI fallback for whatever TMDB could not place.
-  if (keys.lovable && stillMissing.length > 0) {
-    for (let index = 0; index < stillMissing.length; index += AI_BATCH) {
-      const slice = stillMissing.slice(index, index + AI_BATCH);
-      const inputs = slice.map((key) => wanted.get(key)!);
-      const classified = await aiClassify(keys.lovable, inputs, kind);
-      slice.forEach((key, position) => {
-        const entry = wanted.get(key)!;
-        const guess = classified.get(position);
-        const record: TitleMetadata = {
-          key,
-          title: entry.title || null,
-          genres: guess?.genres ?? [],
-          year: guess?.year ?? entry.year,
-          poster: null,
-          backdrop: null,
-          overview: null,
-          source: guess && guess.genres.length > 0 ? "ai" : "none",
-          cast: guess?.cast ?? [],
-        };
-        resolved.set(key, record);
-        fresh.push(record);
-      });
-    }
+  // Save negative matches too, so subsequent syncs reuse the result without
+  // another external lookup. No title-details path may call paid AI.
+  for (const key of stillMissing) {
+    const entry = wanted.get(key)!;
+    const record: TitleMetadata = {
+      key,
+      title: entry.title || null,
+      genres: [],
+      year: entry.year,
+      poster: null,
+      backdrop: null,
+      overview: null,
+      source: "none",
+      cast: [],
+    };
+    resolved.set(key, record);
+    fresh.push(record);
   }
 
   if (fresh.length > 0) {

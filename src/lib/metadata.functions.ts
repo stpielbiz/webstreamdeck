@@ -129,7 +129,7 @@ export const searchTitlesByCast = createServerFn({ method: "POST" })
 
 /**
  * Resolve genre/year/artwork for a batch of provider titles.
- * Cached lookups return without touching TMDB or the AI.
+ * Cached lookups return without touching TMDB. No title details use AI.
  */
 export const enrichTitles = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -153,7 +153,6 @@ export const enrichTitles = createServerFn({ method: "POST" })
       data.kind,
       {
         tmdb: process.env["TMDB_API_KEY"] || undefined,
-        lovable: process.env["LOVABLE_API_KEY"] || undefined,
       },
     );
   });
@@ -183,7 +182,6 @@ export const backfillTitles = createServerFn({ method: "POST" })
       data.kind,
       {
         tmdb: process.env["TMDB_API_KEY"] || undefined,
-        lovable: process.env["LOVABLE_API_KEY"] || undefined,
       },
     );
   });
@@ -213,7 +211,6 @@ export const refreshTitles = createServerFn({ method: "POST" })
       data.kind,
       {
         tmdb: process.env["TMDB_API_KEY"] || undefined,
-        lovable: process.env["LOVABLE_API_KEY"] || undefined,
       },
     );
   });
@@ -241,7 +238,6 @@ export const adminRefreshTitles = createServerFn({ method: "POST" })
       data.kind,
       {
         tmdb: process.env["TMDB_API_KEY"] || undefined,
-        lovable: process.env["LOVABLE_API_KEY"] || undefined,
       },
     );
   });

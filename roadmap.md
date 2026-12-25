@@ -27,3 +27,5 @@
 
 - [done] Keep guide data on return: 12-hour retention, local restoration, short-listing reuse, web guide consistency and regression checks; real-guide browser/Fire TV verification unavailable (available account expired with no playlist)
 - [done] Live TV draws only on-screen channel rows and moves without redrawing the list; guide re-downloaded only when saved listings run short; actor search lists all matches
+
+- [done] Remove paid AI from all movie/show details paths; preserve saved details and persist negative matches. Four new regression tests and the existing suite pass; app checks clear. Published rollout awaits publishing.
