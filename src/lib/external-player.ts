@@ -64,6 +64,8 @@ export function hasNativePlayer(): boolean {
 
 let lastLaunch: { url: string; at: number } | null = null;
 
+export function resetNativeLaunch(): void { lastLaunch = null; }
+
 export function playNative(request: NativePlayRequest): boolean {
   if (!hasNativePlayer()) return false;
   // Safety net: never relaunch the same stream within a few seconds. Repeated

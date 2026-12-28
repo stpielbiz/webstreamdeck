@@ -1,3 +1,4 @@
+import { useDirectPlayback } from "@/lib/use-direct-playback";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useNavigate } from "@tanstack/react-router";
@@ -19,6 +20,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "nume
 /** Home "Live on TV": live/soon games plus what's on now on favourite and recent channels. */
 export function LiveNowShelf({ playlistId }: { playlistId: string }) {
   const navigate = useNavigate();
+  const direct = useDirectPlayback(playlistId);
   const queryClient = useQueryClient();
   const fetchLive = useServerFn(getLiveNow);
   const fetchItems = useServerFn(getItems);
@@ -45,7 +47,8 @@ export function LiveNowShelf({ playlistId }: { playlistId: string }) {
   const play = (id: string) => {
     // Close the picker first so its focus trap is gone before Live TV opens.
     setPicking(null);
-    requestAnimationFrame(() => void navigate({ to: "/tv/live", search: { channel: id } }));
+    if (direct.playLive({ id, name: shows.find((s) => s.channelId === id)?.channel.title ?? "Live TV", image: null, categoryId: null })) return;
+    requestAnimationFrame(() => void navigate({ to: "/tv/live", search: { channel: id, from: "home" } }));
   };
   const openGame = async (game: LiveGame) => {
     // Channel matching runs only now, never while Home loads.

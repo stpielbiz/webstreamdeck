@@ -1,3 +1,5 @@
+import { useDirectPlayback } from "@/lib/use-direct-playback";
+import { playbackReturn } from "@/lib/native-playback";
 import { favouriteCategoryIdSet, matchingCategoryRows } from "@/lib/category-favourites";
 import { SAVED_DETAILS_TTL, restoreDeviceGuide } from "@/lib/device-cache";
 import { guideCacheOptions } from "@/lib/guide-cache";
@@ -49,7 +51,7 @@ const OVERSCAN = 8;
 const FIRST_WINDOW = { start: 0, end: 40 };
 
 export const Route = createFileRoute("/_authenticated/tv/live")({
-  validateSearch: z.object({ channel: z.string().optional() }),
+  validateSearch: z.object({ channel: z.string().optional(), from: z.string().optional() }),
   head: () => ({
     meta: [
       { title: "Live TV on your TV — Jolzplay" },
@@ -166,8 +168,9 @@ function LiveCategoryButton({
 
 function TvLive() {
   const navigate = useNavigate();
-  const { channel } = Route.useSearch();
+  const { channel, from } = Route.useSearch();
   const { activeId, playlists } = usePlaylists();
+  const direct = useDirectPlayback(activeId);
   const fetchCategories = useGetCategories();
   const fetchItems = useGetItems();
   const fetchSchedules = useGetSchedules();
@@ -180,6 +183,7 @@ function TvLive() {
   const [selected, setSelected] = useState<CatalogItem | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const lastChannel = useRef<string | null>(null);
+  const openingChannel = useRef<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [directUrl, setDirectUrl] = useState<string | null>(null);
@@ -320,15 +324,17 @@ function TvLive() {
   }, [guideStore.data]);
 
   useEffect(() => {
-    if (!channel || channels.length === 0) return;
+    if (!channel) { openingChannel.current = null; return; }
+    if (channels.length === 0 || openingChannel.current === channel) return;
     const initial = channels.find((item) => item.id === channel);
     if (!initial) return;
     // Never grow the list down to a deep channel: building 1,000+ rows froze Fire Sticks.
     // Opened from favourites: start the channel straight away instead of
     // only focusing its row, then drop the parameter so Back or a refresh
     // doesn't restart playback.
+    openingChannel.current = channel;
     playChannel(initial);
-    void navigate({ to: ".", search: {}, replace: true });
+    void navigate({ to: "/tv/live", search: { from }, replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channels, channel]);
 
@@ -572,6 +578,7 @@ function TvLive() {
   };
 
   const playChannel = (item: CatalogItem) => {
+    if (direct.playLive(item, () => { const destination = playbackReturn(from); if (destination) void navigate({ to: destination }); })) return;
     debugLog("guide", "Starting channel full screen", { channel: item.id });
     trace("Guide: starting channel", { channel: item.id });
     focusedRef.current = item.id;
@@ -624,6 +631,11 @@ function TvLive() {
     trace("Guide: leaving full screen");
     const stoppedAt = performance.now();
     setFullscreen(false);
+    setSelected(null);
+    setUrl(null);
+    setDirectUrl(null);
+    const destination = playbackReturn(from);
+    if (destination) { void navigate({ to: destination }); return; }
     restoreChannelFocus();
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => debugLog("guide", "Back from channel: list visible", { ms: Math.round(performance.now() - stoppedAt) })));
     trace("Guide: full screen closed, restoring selection");
@@ -677,6 +689,7 @@ function TvLive() {
 
   // The native bottom bar switched channel: keep the page and Recent in sync.
   useEffect(() => {
+    if (hasNativePlayer()) return; // The headless session owns native recent-channel switches.
     window.__streamDeckChannelSwitched = (title) => {
       // Match by the id we handed the player, so same-name channels can't swap places.
       const entry = recentList.find((recentItem) => recentItem.title === title);

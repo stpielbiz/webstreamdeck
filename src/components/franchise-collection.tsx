@@ -1,5 +1,8 @@
+import { useHydrated } from "@tanstack/react-router";
+import { hasNativePlayer } from "@/lib/external-player";
+import { nextEpisode } from "@/lib/next-episode";
 import { WatchProgress } from "@/components/watch-progress";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Play } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -10,7 +13,7 @@ import { VideoPlayer } from "@/components/video-player";
 import { useGetPlayback, useGetSeries } from "@/lib/device-provider";
 import type { Franchise } from "@/lib/franchise.functions";
 import type { ProgressRow } from "@/lib/iptv.functions";
-import type { CatalogItem, EpisodeItem } from "@/lib/iptv-types";
+import type { CatalogItem, EpisodeItem, SeriesDetails } from "@/lib/iptv-types";
 import { useProgress, useSaveProgress } from "@/lib/library-hooks";
 import { findResume, useSyncPlaylists } from "@/lib/playlist-sync";
 import type { TitleGroup } from "@/lib/title-variants";
@@ -44,6 +47,8 @@ export function FranchiseCollectionPage({ franchise, movies, shows, onBack }: {
   shows?: CatalogItem[] | undefined;
   onBack: () => void;
 }) {
+  const native = useHydrated() && hasNativePlayer();
+  const client = useQueryClient();
   const { activeId } = usePlaylists();
   const progress = useProgress();
   const syncPlaylists = useSyncPlaylists();
@@ -83,6 +88,25 @@ export function FranchiseCollectionPage({ franchise, movies, shows, onBack }: {
       durationSeconds: duration ?? playing.durationSeconds ?? null,
     });
   };
+
+  const series = playing?.seriesId ? client.getQueryData<SeriesDetails>(["series", activeId, playing.seriesId]) : undefined;
+  const following = playing?.kind === "episode" ? nextEpisode(series?.seasons ?? [], playing) : undefined;
+  const player = (
+    <VideoPlayer
+            src={playing ? playback.data?.url ?? null : null}
+            fallbackSrc={playing ? playback.data?.directUrl ?? null : null}
+            title={playing?.title ?? ""}
+            poster={playing?.image ?? null}
+            startPosition={resumeAt}
+            className="aspect-video w-full overflow-hidden rounded"
+            onStop={stop}
+            hasNext={!!following}
+            onEnded={() => { if (following && playing) setPlaying({ ...playing, id: following.episode.id, ext: following.episode.ext, title: following.episode.title, season: following.episode.season, episode: following.episode.episode, image: following.episode.image, durationSeconds: following.episode.durationSeconds }); else stop(); }}
+            onRefreshSource={() => playback.refetch()}
+            onProgress={save}
+            onExternalLaunch={() => save(0, null)}
+          />
+  );
 
   return (
     <section className="space-y-6">
@@ -130,22 +154,12 @@ export function FranchiseCollectionPage({ franchise, movies, shows, onBack }: {
         </div>
       )}
 
-      <Dialog open={!!playing} onOpenChange={(open) => { if (!open) stop(); }}>
+      {native && playing && player}
+      <Dialog open={!!playing && !native} onOpenChange={(open) => { if (!open) stop(); }}>
         <DialogContent className="max-w-5xl p-3">
           <DialogTitle className="truncate pr-8">{playing?.title}</DialogTitle>
           <DialogDescription className="sr-only">Now playing</DialogDescription>
-          <VideoPlayer
-            src={playing ? playback.data?.url ?? null : null}
-            fallbackSrc={playing ? playback.data?.directUrl ?? null : null}
-            title={playing?.title ?? ""}
-            poster={playing?.image ?? null}
-            startPosition={resumeAt}
-            className="aspect-video w-full overflow-hidden rounded"
-            onStop={stop}
-            onRefreshSource={() => playback.refetch()}
-            onProgress={save}
-            onExternalLaunch={() => save(0, null)}
-          />
+          {player}
           <Button data-dialog-back data-tv-focus variant="secondary" size="sm" onClick={stop}>Close</Button>
         </DialogContent>
       </Dialog>

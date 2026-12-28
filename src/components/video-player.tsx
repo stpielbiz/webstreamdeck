@@ -1,5 +1,6 @@
-import { debugLog, redactUrl, trace } from "@/lib/debug-log";
-import { markPlayerOpen } from "@/lib/background-gate";
+import { useHydrated } from "@tanstack/react-router";
+import { launchNativeSession } from "@/lib/native-playback";
+import { debugLog, redactUrl } from "@/lib/debug-log";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Maximize,
@@ -19,7 +20,7 @@ import {
 
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
-import { externalPlayerLinks, hasNativePlayer, playNative } from "@/lib/external-player";
+import { externalPlayerLinks, hasNativePlayer } from "@/lib/external-player";
 
 const DEVICE_ONLY_MESSAGE =
   "Your provider only allows streams from your own device. Open it in VLC or use the Jolzplay TV app.";
@@ -82,6 +83,8 @@ export function VideoPlayer({
   recents,
   onPickRecent,
 }: VideoPlayerProps) {
+  const hydrated = useHydrated();
+  const nativeOnly = hydrated && allowNative && hasNativePlayer();
   const videoRef = useRef<HTMLVideoElement>(null);
   const refreshSourceRef = useRef(onRefreshSource);
   refreshSourceRef.current = onRefreshSource;
@@ -113,8 +116,6 @@ export function VideoPlayer({
   stopRef.current = onStop;
   const externalLaunchRef = useRef(onExternalLaunch);
   externalLaunchRef.current = onExternalLaunch;
-  const [nativeActive, setNativeActive] = useState(false);
-  const nativeStartedAt = useRef(0);
   const [copied, setCopied] = useState(false);
   const [autoLaunched, setAutoLaunched] = useState(false);
   const autoLaunchRef = useRef<string | null>(null);
@@ -126,8 +127,6 @@ export function VideoPlayer({
   const playedRef = useRef(false);
   const playingSinceRef = useRef(0);
   const resumeAtRef = useRef(0);
-  const lastNativePositionRef = useRef(0);
-  const lastNativeDurationRef = useRef<number | null>(null);
   const recoveryRef = useRef({ attempts: 0, since: 0 });
   const reconnectTimerRef = useRef<number | null>(null);
   const reconnect = useCallback((): boolean => {
@@ -161,83 +160,22 @@ export function VideoPlayer({
 
   // Inside the Jolzplay TV app, hand playback to its built-in player, which
   // fetches the stream over the device's own connection.
-  const startNative = useCallback(() => {
-    if (!fallbackSrc) return false;
-    const startAt = startRef.current.at;
-    debugLog("native", "Handing stream to the TV app player", { url: redactUrl(fallbackSrc), live, startPosition: startAt });
-    return playNative({ url: fallbackSrc, title: title ?? "", live, startPosition: startAt, hasNext: !!hasNext && !live });
-  }, [fallbackSrc, title, live, hasNext]);
 
   useEffect(() => {
     if (!allowNative || !src || !fallbackSrc || !hasNativePlayer()) {
-      setNativeActive(false);
       return;
     }
-    window.__streamDeckProgress = (position, duration) => {
-      if (live) return;
-      lastNativePositionRef.current = position;
-      if (Number.isFinite(duration) && duration > 0) lastNativeDurationRef.current = duration;
-      progressRef.current?.(position, Number.isFinite(duration) && duration > 0 ? duration : null);
-    };
-    window.__streamDeckEnded = () => {
-      // Always record the end so the episode counts as watched.
-      const d = lastNativeDurationRef.current;
-      debugLog("progress", "TV app reported end of video", { durationSeconds: d });
-      if (!live && d) progressRef.current?.(d, d);
-      endedRef.current?.();
-    };
-    let closed = false;
-    const close = (reason = "app reported close") => {
-      debugLog("native", `Player closed (${reason})`, { alreadyClosed: closed, hasStop: !!stopRef.current });
-      trace(`Player close: ${reason}`, { alreadyClosed: closed });
-      if (!live) debugLog("native", "Stop position reported by TV app", { positionSeconds: Math.round(lastNativePositionRef.current) });
-      if (closed) return;
-      closed = true;
-      // Save the stop point even if periodic saves were missed.
-      if (!live && lastNativePositionRef.current > 0) {
-        progressRef.current?.(lastNativePositionRef.current, lastNativeDurationRef.current);
-      }
-      markPlayerOpen(false);
-      setNativeActive(false);
-      trace("Player close: handing back to the screen");
-      if (stopRef.current) stopRef.current();
-      else window.dispatchEvent(new CustomEvent("streamdeck-back", { cancelable: true }));
-      trace("Player close: screen told");
-    };
-    window.__streamDeckClosed = () => { trace("Player close: message from app received"); close(); };
-    // Backup: the app can report the close late, leaving our layer over the page.
-    const openedAt = Date.now();
-    let wasHidden = false;
-    const checkReturn = () => {
-      trace("Player: app came back to front", { closed });
-      const isOpen = window.StreamDeckNative?.isPlayerOpen;
-      debugLog("native", "App resumed", { sinceOpenMs: Date.now() - openedAt, closed, playerOpen: isOpen ? isOpen() : "unknown" });
-      if (Date.now() - openedAt < 1500) return;
-      if (isOpen) { if (!isOpen()) close("resume check"); return; }
-      if (wasHidden) window.setTimeout(() => close("resume fallback"), 300);
-    };
-    window.__streamDeckResumed = checkReturn;
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") wasHidden = true;
-      else checkReturn();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    trace("Player: opening TV app player", { live });
-    const started = startNative();
-    trace(`Player: TV app player ${started ? "opened" : "not opened"}`);
-    nativeStartedAt.current = Date.now();
-    setNativeActive(started);
-    markPlayerOpen(started);
-    if (!started) closed = true;
-    return () => {
-      if (!closed) markPlayerOpen(false);
-      closed = true;
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.__streamDeckProgress = undefined;
-      window.__streamDeckEnded = undefined;
-      window.__streamDeckClosed = undefined;
-      window.__streamDeckResumed = undefined;
-    };
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    launchNativeSession({
+      url: fallbackSrc, title: title ?? "", live,
+      startPosition: startRef.current.at, hasNext: !!hasNext && !live,
+      onProgress: (p, d) => progressRef.current?.(p, d),
+      onEnded: onEnded ? () => endedRef.current?.() : undefined,
+      onStop: () => {
+        if (stopRef.current) stopRef.current();
+        else window.dispatchEvent(new CustomEvent("streamdeck-back", { cancelable: true }));
+      },
+    }, trigger);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, fallbackSrc, live, allowNative]);
 
@@ -510,6 +448,8 @@ export function VideoPlayer({
     return () => window.removeEventListener("keydown", onKey);
   }, [togglePlay, toggleFullscreen, live]);
 
+  if (nativeOnly) return null;
+
   return (
     <div
       ref={shellRef}
@@ -591,30 +531,13 @@ export function VideoPlayer({
         </div>
       )}
 
-      {nativeActive && (
-        <div data-native-overlay data-started-at={nativeStartedAt.current} className="absolute inset-0 z-10 grid place-items-center bg-black/90 px-6 text-center">
-          <div>
-            <Tv className="mx-auto size-8 text-primary" />
-            <p className="mt-3 text-sm font-medium text-white">Playing in the Jolzplay player</p>
-            <button
-              type="button"
-              data-tv-focus
-              onClick={() => startNative()}
-              className="mt-4 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground outline-none focus:ring-4 focus:ring-primary/50"
-            >
-              Play again
-            </button>
-          </div>
-        </div>
-      )}
-
-      {!nativeActive && reconnecting && (
+      {reconnecting && (
         <div className="pointer-events-none absolute right-3 top-3 z-20 flex items-center gap-2 rounded-md bg-black/70 px-3 py-1.5 text-xs font-medium text-white">
           <Loader2 className="size-3.5 animate-spin" /> Reconnecting…
         </div>
       )}
 
-      {!nativeActive && status === "loading" && (
+      {status === "loading" && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/40">
           <Loader2 className="size-8 animate-spin text-primary" />
         </div>
@@ -670,7 +593,7 @@ export function VideoPlayer({
         </div>
       )}
 
-      {src && !nativeActive && status !== "error" && !playing && (
+      {src && status !== "error" && !playing && (
         <button
           type="button"
           data-tv-focus

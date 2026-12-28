@@ -1,3 +1,4 @@
+import { useDirectPlayback } from "@/lib/use-direct-playback";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -64,6 +65,7 @@ export function FavouritesLists({ tv = false, home = false }: { tv?: boolean; ho
  *  only built for cards the user has opened. */
 function HomeFavouriteCards({ tv }: { tv: boolean }) {
   const { activeId } = usePlaylists();
+  const direct = useDirectPlayback(activeId);
   const favorites = useFavorites();
   const toggle = useToggleFavorite();
   const navigate = useNavigate();
@@ -98,7 +100,8 @@ function HomeFavouriteCards({ tv }: { tv: boolean }) {
     : [];
   const open = (row: FavoriteRow & { openId: string }) => {
     if (row.itemKind === "live") {
-      void navigate(tv ? { to: "/tv/live", search: { channel: row.itemId } } : { to: "/live", search: { channel: row.itemId } });
+      if (tv && direct.playLive({ id: row.itemId, name: row.title, image: row.logoUrl ?? null, categoryId: null })) return;
+      void navigate(tv ? { to: "/tv/live", search: { channel: row.itemId, from: "home" } } : { to: "/live", search: { channel: row.itemId } });
       return;
     }
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -185,6 +188,7 @@ function HomeFavouriteRow({ row, live, onOpen, onRemove }: { row: FavoriteRow; l
 
 function FullFavouritesLists({ tv, home }: { tv: boolean; home: boolean }) {
   const { activeId } = usePlaylists();
+  const direct = useDirectPlayback(activeId);
   const favorites = useFavorites();
   const toggle = useToggleFavorite();
   const navigate = useNavigate();
@@ -218,7 +222,8 @@ function FullFavouritesLists({ tv, home }: { tv: boolean; home: boolean }) {
 
   const open = (row: FavoriteRow & { openId: string }) => {
     if (row.itemKind === "live") {
-      void navigate(tv ? { to: "/tv/live", search: { channel: row.itemId } } : { to: "/live", search: { channel: row.itemId } });
+      if (tv && direct.playLive({ id: row.itemId, name: row.title, image: row.logoUrl ?? null, categoryId: null })) return;
+      void navigate(tv ? { to: "/tv/live", search: { channel: row.itemId, from: "favorites" } } : { to: "/live", search: { channel: row.itemId } });
       return;
     }
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;

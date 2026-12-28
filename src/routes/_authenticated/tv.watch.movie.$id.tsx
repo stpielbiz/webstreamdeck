@@ -72,6 +72,7 @@ function TvWatchMovie() {
       </div>
       <div className="min-w-0 lg:order-2">
       <VideoPlayer
+        onStop={() => void navigate({ to: from === "favorites" ? "/tv/favorites" : from === "home" ? "/tv" : "/tv/movies" })}
         src={progress.isSuccess || progress.isError ? playback.data?.url ?? null : null}
             fallbackSrc={playback.data?.directUrl ?? null}
         title={film?.name ?? ""}

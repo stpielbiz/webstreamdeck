@@ -1,3 +1,4 @@
+import { useDirectPlayback } from "@/lib/use-direct-playback";
 import { SAVED_DETAILS_TTL } from "@/lib/device-cache";
 import { useGetItems } from "@/lib/device-provider";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +33,7 @@ type Kind = "live" | "movie" | "series";
 export function GlobalSearch() {
   const navigate = useNavigate();
   const { activeId } = usePlaylists();
+  const direct = useDirectPlayback(activeId);
   const fetchItems = useGetItems();
   const favorites = useFavorites();
   const toggleFavorite = useToggleFavorite();
@@ -114,7 +116,7 @@ export function GlobalSearch() {
   ], [enabled, query, live.data, movies.data, shows.data, live.isFetching, movies.isFetching, shows.isFetching, castHits.data]);
 
   const open = (kind: Kind, group: TitleGroup) => {
-    if (kind === "live") void navigate({ to: "/tv/live", search: { channel: group.item.id } });
+    if (kind === "live") { if (!direct.playLive(group.item)) void navigate({ to: "/tv/live", search: { channel: group.item.id, from: "home" } }); }
     else setOpenGroup({ kind, group });
   };
   // Franchise of the best movie/show match, resolved after typing settles.
@@ -161,7 +163,7 @@ export function GlobalSearch() {
       </div>
       {enabled && (
         <div className="max-w-3xl space-y-4" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); backToSearch(); } }}>
-          <GameSuggestionCard query={search} channels={live.data} onPlay={(item) => void navigate({ to: "/tv/live", search: { channel: item.id } })} />
+          <GameSuggestionCard query={search} channels={live.data} onPlay={(item) => { if (!direct.playLive(item)) void navigate({ to: "/tv/live", search: { channel: item.id, from: "home" } }); }} />
           {showFranchise && franchise.data && <FranchiseCard franchise={franchise.data} owned={owned} onOpen={() => setFranchiseOpen(true)} />}
           {groups.map((group) => (
             <div key={group.kind}>

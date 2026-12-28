@@ -1,3 +1,5 @@
+import { useHydrated } from "@tanstack/react-router";
+import { hasNativePlayer } from "@/lib/external-player";
 import { SAVED_DETAILS_TTL } from "@/lib/device-cache";
 import { useGetSeries, useGetPlayback } from "@/lib/device-provider";
 import { findResume, useSyncPlaylists } from "@/lib/playlist-sync";
@@ -38,6 +40,7 @@ function formatLength(seconds: number | null): string {
 }
 
 function TvShowDetails() {
+  const native = useHydrated() && hasNativePlayer();
   const { id } = Route.useParams();
   const navigate = useNavigate();
   const { activeId } = usePlaylists();
@@ -169,7 +172,7 @@ function TvShowDetails() {
         </div>
       )}
       {current && (
-        <div data-tv-zone="show-player" className="fixed inset-0 z-50 bg-background">
+        <div data-tv-zone="show-player" className={native ? "hidden" : "fixed inset-0 z-50 bg-background"}>
           <VideoPlayer
             onStop={stopEpisode}
             src={progress.isSuccess || progress.isError ? playback.data?.url ?? null : null}
@@ -179,6 +182,7 @@ function TvShowDetails() {
             startPosition={resumeAt}
             className="size-full"
             onEnded={playNext}
+            hasNext={!!current && !!(season?.episodes[season.episodes.findIndex((e) => e.id === current.id) + 1] ?? seasons[seasonIndex + 1]?.episodes[0])}
             onExternalLaunch={() => save(0, null, true)}
             onProgress={(position, duration) => save(position, duration ?? null)}
           />
