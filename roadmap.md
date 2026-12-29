@@ -31,3 +31,5 @@
 - [done] Remove paid AI from all movie/show details paths; preserve saved details and persist negative matches. Four new regression tests and the existing suite pass; app checks clear. Published rollout awaits publishing.
 
 - [done] Return directly to the playback origin without a leftover Fire TV web player; 121 unit tests and seven isolated browser checks pass (Home movie/show/live, exact resume, Next, guide focus, title details, browser return). Independent review clean; physical Fire TV playback still requires device verification.
+- [done] Clear “Starting playback…” as soon as the selected stream launches; recent-channel preparation no longer holds the notice or blocks another launch. Isolated Fire TV checks pass with a stalled background lookup.
+- [done] Redesign Fire TV Home search result navigation: Down from Clear enters the first result, rows/columns move one step without skipping, Up returns to search, and Show all stays reachable. Five isolated browser checks pass.

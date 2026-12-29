@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,10 +8,11 @@ type SearchFieldProps = Omit<ComponentProps<typeof Input>, "value" | "onChange" 
   value: string;
   onValueChange: (value: string) => void;
   containerClassName?: string;
+  onClearKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 };
 
 /** Keep keyboard edits local until the user finishes entering the search. */
-export function SearchField({ value, onValueChange, containerClassName, className, onKeyDown, onBlur, ...props }: SearchFieldProps) {
+export function SearchField({ value, onValueChange, containerClassName, className, onKeyDown, onClearKeyDown, onBlur, ...props }: SearchFieldProps) {
   const [draft, setDraft] = useState(value);
   const input = useRef<HTMLInputElement>(null);
   const clear = useRef<HTMLButtonElement>(null);
@@ -82,6 +83,7 @@ export function SearchField({ value, onValueChange, containerClassName, classNam
         aria-label={`Clear ${props["aria-label"] ?? props.placeholder ?? "search"}`}
         onKeyDown={(event) => {
           if (event.key === "ArrowLeft") { event.preventDefault(); event.stopPropagation(); input.current?.focus(); }
+          onClearKeyDown?.(event);
         }}
         onClick={() => { draftRef.current = ""; setDraft(""); commitRef.current(""); }}>
         Clear

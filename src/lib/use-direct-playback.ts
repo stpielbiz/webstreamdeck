@@ -27,20 +27,24 @@ export function useDirectPlayback(playlistId: string | null) {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const run = useCallback((prepare: (trigger: HTMLElement | null) => Promise<void>) => {
+  const run = useCallback((prepare: (trigger: HTMLElement | null, started: () => void) => Promise<void>) => {
     if (!hasNativePlayer()) return false;
     if (!playlistId || pending.current || activeSession) return true;
     pending.current = true;
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const notice = toast.loading("Starting playback…");
-    void prepare(trigger).catch(() => toast.error("Couldn't start this stream. Please try again.")).finally(() => {
+    let finished = false;
+    const started = () => {
+      if (finished) return;
+      finished = true;
       pending.current = false;
       toast.dismiss(notice);
-    });
+    };
+    void prepare(trigger, started).catch(() => toast.error("Couldn't start this stream. Please try again.")).finally(started);
     return true;
   }, [playlistId]);
 
-  const playLive = useCallback((item: CatalogItem, onStop?: () => void) => run(async (trigger) => {
+  const playLive = useCallback((item: CatalogItem, onStop?: () => void) => run(async (trigger, started) => {
     const result = await getPlayback({ data: { playlistId: playlistId!, kind: "live", itemId: item.id } });
     if (!mounted.current) return;
     const rows = (client.getQueryData<RecentChannel[]>(["recent-channels"]) ?? []).filter((r) => r.playlistId === playlistId && r.itemId !== item.id).slice(0, 9);
@@ -51,22 +55,26 @@ export function useDirectPlayback(playlistId: string | null) {
         if (row) touch(playlistId, { id: row.itemId, name: row.title, image: null, categoryId: null });
       },
     }, trigger)) return;
+    // The selected channel is ready; recent-channel preparation must not hold the notice or another launch.
+    started();
     touch(playlistId, item);
     sendRecentChannels([]);
     const session = activeSession;
-    // Resolve the small recents list after launch, not before the selected channel starts.
-    for (const row of rows) {
-      if (activeSession !== session) break;
-      try {
-        const link = await getPlayback({ data: { playlistId: playlistId!, kind: "live", itemId: row.itemId } });
+    void (async () => {
+      // Resolve the small recents list after launch, not before the selected channel starts.
+      for (const row of rows) {
         if (activeSession !== session) break;
-        links.push({ itemId: row.itemId, title: row.title, url: link.directUrl ?? link.url });
-        sendRecentChannels(links);
-      } catch { /* Skip a recent channel whose link cannot be resolved. */ }
-    }
+        try {
+          const link = await getPlayback({ data: { playlistId: playlistId!, kind: "live", itemId: row.itemId } });
+          if (activeSession !== session) break;
+          links.push({ itemId: row.itemId, title: row.title, url: link.directUrl ?? link.url });
+          sendRecentChannels(links);
+        } catch { /* Skip a recent channel whose link cannot be resolved. */ }
+      }
+    })();
   }), [run, getPlayback, playlistId, client, touch]);
 
-  const playResume = useCallback((row: ProgressRow & { upNext?: boolean }) => run(async (trigger) => {
+  const playResume = useCallback((row: ProgressRow & { upNext?: boolean }) => run(async (trigger, started) => {
     const progress = client.getQueryData<ProgressRow[]>(["progress"]);
     if (row.itemKind === "episode" && row.seriesId) {
       const show = await client.ensureQueryData({ queryKey: ["series", playlistId, row.seriesId], queryFn: () => getSeries({ data: { playlistId: playlistId!, id: row.seriesId! } }), staleTime: SAVED_DETAILS_TTL });
@@ -78,7 +86,7 @@ export function useDirectPlayback(playlistId: string | null) {
         if (!mounted.current) return;
         const saved = findResume(progress, playlistId, { itemId: episode.id, title: episode.title, season: episode.season, episode: episode.episode }, sync);
         const position = first && !row.upNext ? row.positionSeconds : saved && !saved.completed ? saved.positionSeconds : 0;
-        launchNativeSession({ url: link.directUrl ?? link.url, title: episode.title, live: false, startPosition: position,
+        if (launchNativeSession({ url: link.directUrl ?? link.url, title: episode.title, live: false, startPosition: position,
           hasNext: !!nextEpisode(show.seasons, episode),
           onProgress: (p, d) => { void save({ playlistId: playlistId!, itemKind: "episode", itemId: episode.id, seriesId: row.seriesId, season: episode.season, episode: episode.episode, title: episode.title, posterUrl: episode.image ?? show.image, positionSeconds: p, durationSeconds: d ?? episode.durationSeconds }); },
           onEnded: () => {
@@ -86,16 +94,16 @@ export function useDirectPlayback(playlistId: string | null) {
             if (next) void start(next.episode, false).catch(() => toast.error("Couldn't start the next episode."));
             else trigger?.focus({ preventScroll: true });
           },
-        }, trigger);
+        }, trigger)) started();
       };
       await start(target.episode, true);
     } else {
       const movie = await client.ensureQueryData({ queryKey: ["movie", playlistId, row.itemId], queryFn: () => getMovie({ data: { playlistId: playlistId!, id: row.itemId } }), staleTime: SAVED_DETAILS_TTL });
       const link = await getPlayback({ data: { playlistId: playlistId!, kind: "movie", itemId: row.itemId, ext: movie.ext } });
       if (!mounted.current) return;
-      launchNativeSession({ url: link.directUrl ?? link.url, title: movie.name, live: false, startPosition: row.completed ? 0 : row.positionSeconds,
+      if (launchNativeSession({ url: link.directUrl ?? link.url, title: movie.name, live: false, startPosition: row.completed ? 0 : row.positionSeconds,
         onProgress: (p, d) => { void save({ playlistId: playlistId!, itemKind: "movie", itemId: row.itemId, title: movie.name, posterUrl: movie.image, positionSeconds: p, durationSeconds: d ?? movie.durationSeconds }); },
-      }, trigger);
+      }, trigger)) started();
     }
   }), [run, client, playlistId, getSeries, getMovie, getPlayback, save, sync]);
   return { playLive, playResume };

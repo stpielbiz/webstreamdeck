@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Play, Star } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { TitleDetailsDialog } from "@/components/title-details-dialog";
 import { GameSuggestionCard } from "@/components/game-suggestion";
 
@@ -103,7 +103,60 @@ export function GlobalSearch() {
     LIMIT,
   );
   const [showAll, setShowAll] = useState<Kind | null>(null);
+  const root = useRef<HTMLElement>(null);
   useEffect(() => setShowAll(null), [query]);
+
+  const focusFirstResult = () => {
+    const first = root.current?.querySelector<HTMLElement>('[data-focus-key="global-result-first"]')
+      ?? root.current?.querySelector<HTMLElement>('[data-search-result-row] [data-search-col="title"]');
+    if (!first) return false;
+    first.focus({ preventScroll: true });
+    first.scrollIntoView({ block: "nearest" });
+    return true;
+  };
+
+  // Search results are a small grid: title → Play/Open → favourite. Vertical
+  // movement stays in that column instead of letting spatial navigation jump
+  // over the list or into another Home shelf.
+  const moveResultFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const current = target?.closest<HTMLElement>('[data-search-col]');
+    const row = current?.closest<HTMLElement>('[data-search-result-row]');
+    if (!current || !row) return;
+    const rows = Array.from(root.current?.querySelectorAll<HTMLElement>('[data-search-result-row]') ?? [])
+      .filter((entry) => entry.offsetParent !== null);
+    const index = rows.indexOf(row);
+    if (index < 0) return;
+    if (event.key === "ArrowUp" && index === 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      root.current?.querySelector<HTMLInputElement>('[data-focus-key="global-search"]')?.focus();
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const next = rows[index + (event.key === "ArrowDown" ? 1 : -1)];
+      if (!next) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const column = current.dataset['searchCol'] ?? "title";
+      const destination = next.querySelector<HTMLElement>(`[data-search-col="${column}"]`)
+        ?? next.querySelector<HTMLElement>('[data-search-col="title"]');
+      destination?.focus({ preventScroll: true });
+      destination?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const columns = ["title", "action", "favorite"];
+    const column = current.dataset['searchCol'] ?? "title";
+    const nextColumn = columns[columns.indexOf(column) + (event.key === "ArrowRight" ? 1 : -1)];
+    if (!nextColumn) return;
+    const destination = row.querySelector<HTMLElement>(`[data-search-col="${nextColumn}"]`);
+    if (!destination) return;
+    event.preventDefault();
+    event.stopPropagation();
+    destination.focus({ preventScroll: true });
+  };
+
   const groups = useMemo(() => !enabled ? [
     { kind: "series" as const, title: "Shows", items: [] as TitleGroup[], loading: false },
     { kind: "movie" as const, title: "Movies", items: [] as TitleGroup[], loading: false },
@@ -145,24 +198,33 @@ export function GlobalSearch() {
   const backToSearch = () => document.querySelector<HTMLElement>('[data-focus-key="global-search"]')?.focus();
 
   return (
-    <section className="space-y-3">
+    <section ref={root} className="space-y-3">
       <div data-remote-row className="flex max-w-2xl items-center gap-2">
         <SearchField
           containerClassName="min-w-0 flex-1"
           data-tv-focus data-app-search="true" data-focus-key="global-search" data-zone-entry="true"
           value={search} onValueChange={setSearch}
           onFocus={() => setSearchActive(true)}
+          onClearKeyDown={(event) => {
+            if (event.key === "ArrowDown" && focusFirstResult()) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
           onKeyDown={(event) => {
-            if (event.key === "ArrowDown") {
-              const first = document.querySelector<HTMLElement>('[data-focus-key="global-result-first"]');
-              if (first) { event.preventDefault(); event.stopPropagation(); first.focus(); }
+            if (event.key === "ArrowDown" && focusFirstResult()) {
+              event.preventDefault();
+              event.stopPropagation();
             }
           }}
           placeholder="Search shows, movies and channels" className="h-9"
         />
       </div>
       {enabled && (
-        <div className="max-w-3xl space-y-4" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); backToSearch(); } }}>
+        <div className="max-w-3xl space-y-4" onKeyDown={(event) => {
+          if (event.key === "Escape") { event.preventDefault(); backToSearch(); return; }
+          moveResultFocus(event);
+        }}>
           <GameSuggestionCard query={search} channels={live.data} onPlay={(item) => { if (!direct.playLive(item)) void navigate({ to: "/tv/live", search: { channel: item.id, from: "home" } }); }} />
           {showFranchise && franchise.data && <FranchiseCard franchise={franchise.data} owned={owned} onOpen={() => setFranchiseOpen(true)} />}
           {groups.map((group) => (
@@ -176,10 +238,11 @@ export function GlobalSearch() {
                     const fav = !!favouriteVariant || isFavorite(favorites.data, activeId, group.kind, item.id);
                     const detail = group.kind === "live" ? (item.number ? `Ch ${item.number}` : "") : titleGroup.year ?? "";
                     return (
-                      <li key={item.id} className="flex items-center gap-2 px-2 py-1">
+                      <li key={item.id} data-remote-row data-search-result-row className="flex items-center gap-2 px-2 py-1">
                         <button
                           type="button"
                           data-tv-focus
+                          data-search-col="title"
                           data-zone-edge-left="true"
                           data-focus-key={group === firstResult && index === 0 ? "global-result-first" : undefined}
                            onClick={() => open(group.kind, titleGroup)}
@@ -193,7 +256,7 @@ export function GlobalSearch() {
                             {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
                           </span>
                         </button>
-                         <Button type="button" size="sm" variant="secondary" data-tv-focus className="h-8 focus:ring-2 focus:ring-primary" onClick={() => open(group.kind, titleGroup)}>
+                         <Button type="button" size="sm" variant="secondary" data-tv-focus data-search-col="action" className="h-8 focus:ring-2 focus:ring-primary" onClick={() => open(group.kind, titleGroup)}>
                           <Play className="size-3.5 fill-current" /> {group.kind === "series" ? "Open" : "Play"}
                         </Button>
                         <Button
@@ -201,6 +264,7 @@ export function GlobalSearch() {
                           size="icon"
                           variant="ghost"
                           data-tv-focus
+                          data-search-col="favorite"
                           aria-label={fav ? "Remove from favourites" : "Add to favourites"}
                           className="size-8 focus:ring-2 focus:ring-primary"
                            onClick={() => activeId && toggleFavorite.mutate({ playlistId: activeId, itemKind: group.kind, itemId: favouriteVariant?.item.id ?? item.id, title: titleGroup.title, logoUrl: item.image })}
@@ -213,9 +277,11 @@ export function GlobalSearch() {
                 </ul>
               ) : !group.loading ? <p className="text-xs text-muted-foreground">No matches.</p> : null}
               {group.items.length > PAGE && showAll !== group.kind && (
-                <Button type="button" size="sm" variant="secondary" data-tv-focus className="mt-2 h-8 focus:ring-2 focus:ring-primary" onClick={() => setShowAll(group.kind)}>
-                  Show all {group.items.length} {group.title.toLowerCase()}
-                </Button>
+                <div data-remote-row>
+                  <Button type="button" size="sm" variant="secondary" data-tv-focus className="mt-2 h-8 focus:ring-2 focus:ring-primary" onClick={() => setShowAll(group.kind)}>
+                    Show all {group.items.length} {group.title.toLowerCase()}
+                  </Button>
+                </div>
               )}
             </div>
           ))}
