@@ -533,7 +533,9 @@ class PlayerActivity : Activity() {
                     NativeLog.add("Back pressed at ${player.currentPosition / 1000}s of ${player.duration / 1000}s${if (pendingStartMs > 0) " (resume jump still pending)" else ""}")
                 }
                 if (!vlcShown) reportProgress()
-                if (::player.isInitialized) player.pause()
+                // A paused live stream keeps its provider connection open; drop it now so
+                // the channel opened next is not competing with this one for the line.
+                if (::player.isInitialized) { if (live) player.stop() else player.pause() }
                 notifyClosed()
                 finish()
             }
@@ -585,7 +587,8 @@ class PlayerActivity : Activity() {
         handler.removeCallbacks(reconnectRunnable)
         reconnectPending = false
         if (!vlcShown) reportProgress()
-        if (::player.isInitialized) player.pause()
+        // Android can destroy a closed player seconds later: free the connection here.
+        if (::player.isInitialized) { if (closing || isFinishing) player.stop() else player.pause() }
         super.onStop()
     }
 
