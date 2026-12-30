@@ -13,6 +13,7 @@ import { selectResumeEpisode } from "./resume-episode";
 import { nextEpisode } from "./next-episode";
 import { findResume, useSyncPlaylists } from "./playlist-sync";
 import { SAVED_DETAILS_TTL } from "./device-cache";
+import { moveRecentFirst } from "./recent-order";
 
 /** Resolves only the selected stream; it never downloads a catalogue. */
 export function useDirectPlayback(playlistId: string | null) {
@@ -48,17 +49,21 @@ export function useDirectPlayback(playlistId: string | null) {
     const result = await getPlayback({ data: { playlistId: playlistId!, kind: "live", itemId: item.id } });
     if (!mounted.current) return;
     const rows = (client.getQueryData<RecentChannel[]>(["recent-channels"]) ?? []).filter((r) => r.playlistId === playlistId && r.itemId !== item.id).slice(0, 9);
-    const links: Array<{ itemId: string; title: string; url: string }> = [];
+    let links: Array<{ itemId: string; title: string; url: string }> = [{ itemId: item.id, title: item.name, url: result.directUrl ?? result.url }];
     if (!launchNativeSession({ url: result.directUrl ?? result.url, title: item.name, live: true, startPosition: 0, onStop,
       onChannelSwitched: (title) => {
         const row = links.find((r) => r.title === title);
-        if (row) touch(playlistId, { id: row.itemId, name: row.title, image: null, categoryId: null });
+        if (row) {
+          links = moveRecentFirst(links, row);
+          sendRecentChannels(links);
+          touch(playlistId, { id: row.itemId, name: row.title, image: null, categoryId: null });
+        }
       },
     }, trigger)) return;
     // The selected channel is ready; recent-channel preparation must not hold the notice or another launch.
     started();
     touch(playlistId, item);
-    sendRecentChannels([]);
+    sendRecentChannels(links);
     const session = activeSession;
     void (async () => {
       // Resolve the small recents list after launch, not before the selected channel starts.

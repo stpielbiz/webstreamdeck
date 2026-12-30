@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/search-field";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { useRecentChannels, useTouchRecent } from "@/lib/recent-channels";
+import { recentItems } from "@/lib/recent-order";
 
 interface Screen {
   item: CatalogItem;
@@ -41,6 +43,8 @@ export function MultiView({
   const resolve = useGetPlayback();
   const fetchItems = useGetItems();
   const favorites = useFavorites();
+  const recent = useRecentChannels(playlistId);
+  const touchRecent = useTouchRecent();
   const [picked, setPicked] = useState<CatalogItem[]>([]);
   const [screens, setScreens] = useState<Screen[] | null>(null);
   const [starting, setStarting] = useState(false);
@@ -107,6 +111,8 @@ export function MultiView({
       } else {
         setScreens(resolved);
       }
+      // Submit in screen order, so the last chosen screen is the newest watch.
+      for (const item of picked) touchRecent(playlistId, item);
     } catch (error) {
       toast.error(`Couldn't start Multi-view: ${(error as Error).message}`);
     } finally {
@@ -114,8 +120,8 @@ export function MultiView({
     }
   };
 
-  // Without a search term: favourites of this playlist first, then the
-  // recent/category candidates the pages pass in. With a term: the search
+  // Without a search term: actual watch history first, then favourites and
+  // category candidates. With a term: the search
   // matches from the whole playlist.
   const browsing = term.trim().length > 0;
   const unique = browsing
@@ -123,6 +129,7 @@ export function MultiView({
     : [
         ...new Map(
           [
+            ...recentItems(candidates, recent.rows),
             ...(initial ? [initial] : []),
             ...candidates.filter((item) => playlistId && isFavorite(favorites.data, playlistId, "live", item.id)),
             ...candidates,

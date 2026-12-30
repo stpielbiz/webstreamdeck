@@ -250,7 +250,7 @@ function TvLive() {
       // Favourite channels read A–Z so the remote finds a name predictably.
       return (items.data ?? []).filter((item) => ids.has(item.id)).sort((a, b) => compareTitles(a.name, b.name));
     }
-    const source = !term && categoryId === RECENT_CATEGORY ? orderByRecent(items.data ?? [], recent.rows) : (items.data ?? []);
+    const source = categoryId === RECENT_CATEGORY ? orderByRecent(items.data ?? [], recent.rows) : (items.data ?? []);
     return source.filter((item) => !term || item.name.toLocaleLowerCase().includes(term) || String(item.number ?? "").includes(term));
   }, [items.data, search, categoryId, recent.rows, favorites.data, activeId]);
   const visibleChannels = useMemo(

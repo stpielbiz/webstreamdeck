@@ -222,7 +222,7 @@ function LivePage() {
         const ids = new Set((favorites.data ?? []).filter((row) => row.playlistId === activeId && row.itemKind === "live").map((row) => row.itemId));
         return (channels.data ?? []).filter((item) => ids.has(item.id)).sort((a, b) => compareTitles(a.name, b.name)).slice(0, 400);
       }
-      return (isRecent && !search ? orderByRecent(channels.data ?? [], recent.rows) : (channels.data ?? [])).slice(0, 400);
+      return (isRecent ? orderByRecent(channels.data ?? [], recent.rows) : (channels.data ?? [])).slice(0, 400);
     },
     [channels.data, isRecent, isFavourites, search, recent.rows, favorites.data, activeId],
   );

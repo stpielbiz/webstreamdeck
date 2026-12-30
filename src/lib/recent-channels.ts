@@ -4,6 +4,7 @@ import { useCallback, useMemo } from "react";
 
 import type { CatalogItem } from "./iptv-types";
 import { listRecentChannels, touchRecentChannel, type RecentChannel } from "./recent-channels.functions";
+import { recordRecent } from "./recent-order";
 
 export const RECENT_CATEGORY = "__recent";
 export const FAVOURITES_CATEGORY = "__favourites";
@@ -26,16 +27,18 @@ export function useTouchRecent() {
   const touch = useServerFn(touchRecentChannel);
   const queryClient = useQueryClient();
   const mutation = useMutation({
+    mutationKey: ["touch-recent-channel"],
+    scope: { id: "touch-recent-channel" },
     mutationFn: (input: { playlistId: string; itemId: string; title: string; logoUrl: string | null }) => touch({ data: input }),
-    onMutate: (input) => {
-      queryClient.setQueryData<RecentChannel[]>(["recent-channels"], (old = []) => [
-        input,
-        ...old.filter((row) => !(row.playlistId === input.playlistId && row.itemId === input.itemId)),
-      ]);
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({ queryKey: ["recent-channels"] });
+      queryClient.setQueryData<RecentChannel[]>(["recent-channels"], (old = []) => recordRecent(old, input));
     },
     onSettled: () => {
       // Re-sync with the server so every screen sees the same order.
-      void queryClient.invalidateQueries({ queryKey: ["recent-channels"] });
+      if (queryClient.isMutating({ mutationKey: ["touch-recent-channel"] }) === 1) {
+        void queryClient.invalidateQueries({ queryKey: ["recent-channels"] });
+      }
     },
   });
   return useCallback(
