@@ -37,3 +37,4 @@
 - [done] Redesign Fire TV Home search result navigation: Down from Clear enters the first result, rows/columns move one step without skipping, Up returns to search, and Show all stays reachable. Five isolated browser checks pass.
 
 - [done] Tighten Fire TV Multi-view: stagger starts and retries, allow only one pending reconnect per screen, reset backoff after steady playback, and use smaller four-screen buffers. Four recovery tests pass; web build is clean. Full APK and physical Fire TV verification remain device-only.
+- [done] Single-stream restarts: the playback Down bar no longer lists the channel on screen (OK on it restarted the stream), and Multi-view frees its provider connections the moment it closes. Unit tests pass; the Multi-view part needs the next Fire TV app build and a device test.

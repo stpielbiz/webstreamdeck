@@ -19,3 +19,8 @@ export function recordRecent(rows: RecentChannel[], item: RecentChannel): Recent
     ...rows.filter((row) => row.playlistId !== item.playlistId),
   ];
 }
+
+/** Channels the playback bar can switch to: watch order, without the one on screen. */
+export function switchTargets<T extends { itemId: string }>(rows: T[], currentId: string): T[] {
+  return rows.filter((row) => row.itemId !== currentId);
+}

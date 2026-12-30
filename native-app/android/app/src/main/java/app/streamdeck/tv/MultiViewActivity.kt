@@ -114,6 +114,14 @@ class MultiViewActivity : Activity() {
             player.playWhenReady = true
         }
 
+        /** Drop this screen's provider connection and any queued retry. */
+        fun stop() {
+            handler.removeCallbacks(reconnectRunnable)
+            reconnectPending = false
+            playingSince = 0L
+            player.stop()
+        }
+
         fun reconnect() {
             // onPlayerError and STATE_ENDED can arrive together. One screen must
             // never queue several restarts for the same dropout.
@@ -167,13 +175,37 @@ class MultiViewActivity : Activity() {
             if (url.startsWith("http")) {
                 val screen = Screen(item.optString("title"), url, screens.size)
                 screens.add(screen)
-                // Do not open four provider connections in the same instant.
-                handler.postDelayed({ if (!isFinishing) screen.start() }, screen.slot * START_STAGGER_MS)
             }
         }
         if (screens.isEmpty()) { finish(); return }
         layout()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (isFinishing) return
+        // Do not open four provider connections in the same instant.
+        screens.forEach { screen ->
+            handler.postDelayed({ if (!isFinishing) screen.start() }, screen.slot * START_STAGGER_MS)
+        }
         handler.postDelayed(recoveryTick, 5_000)
+    }
+
+    /**
+     * Android can wait several seconds before destroying a closed screen. Free
+     * the provider connections as soon as Multi-view leaves the screen, so they
+     * cannot compete with the channel opened next.
+     */
+    override fun onStop() {
+        handler.removeCallbacksAndMessages(null)
+        screens.forEach { it.stop() }
+        super.onStop()
+    }
+
+    override fun finish() {
+        handler.removeCallbacksAndMessages(null)
+        screens.forEach { it.stop() }
+        super.finish()
     }
 
     private fun layout() {

@@ -13,7 +13,7 @@ import { selectResumeEpisode } from "./resume-episode";
 import { nextEpisode } from "./next-episode";
 import { findResume, useSyncPlaylists } from "./playlist-sync";
 import { SAVED_DETAILS_TTL } from "./device-cache";
-import { moveRecentFirst } from "./recent-order";
+import { moveRecentFirst, switchTargets } from "./recent-order";
 
 /** Resolves only the selected stream; it never downloads a catalogue. */
 export function useDirectPlayback(playlistId: string | null) {
@@ -50,12 +50,16 @@ export function useDirectPlayback(playlistId: string | null) {
     if (!mounted.current) return;
     const rows = (client.getQueryData<RecentChannel[]>(["recent-channels"]) ?? []).filter((r) => r.playlistId === playlistId && r.itemId !== item.id).slice(0, 9);
     let links: Array<{ itemId: string; title: string; url: string }> = [{ itemId: item.id, title: item.name, url: result.directUrl ?? result.url }];
+    let current = item.id;
+    // The bar offers other channels only: picking the one on screen would restart its stream.
+    const publish = () => sendRecentChannels(switchTargets(links, current));
     if (!launchNativeSession({ url: result.directUrl ?? result.url, title: item.name, live: true, startPosition: 0, onStop,
       onChannelSwitched: (title) => {
         const row = links.find((r) => r.title === title);
         if (row) {
           links = moveRecentFirst(links, row);
-          sendRecentChannels(links);
+          current = row.itemId;
+          publish();
           touch(playlistId, { id: row.itemId, name: row.title, image: null, categoryId: null });
         }
       },
@@ -63,7 +67,7 @@ export function useDirectPlayback(playlistId: string | null) {
     // The selected channel is ready; recent-channel preparation must not hold the notice or another launch.
     started();
     touch(playlistId, item);
-    sendRecentChannels(links);
+    publish();
     const session = activeSession;
     void (async () => {
       // Resolve the small recents list after launch, not before the selected channel starts.
@@ -73,7 +77,7 @@ export function useDirectPlayback(playlistId: string | null) {
           const link = await getPlayback({ data: { playlistId: playlistId!, kind: "live", itemId: row.itemId } });
           if (activeSession !== session) break;
           links.push({ itemId: row.itemId, title: row.title, url: link.directUrl ?? link.url });
-          sendRecentChannels(links);
+          publish();
         } catch { /* Skip a recent channel whose link cannot be resolved. */ }
       }
     })();
