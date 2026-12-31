@@ -69,20 +69,33 @@ class MainActivity : Activity() {
                     lastPong = now
                     slowPongs = 0
                     if (NetworkStatus.isOnline(this@MainActivity)) {
-                        NativeLog.add("Connection is back, reloading page")
-                        hideOffline()
-                        reloadedAt = 0L
-                        showLoading("Preparing your content…", "connection is back")
-                        webView.reload()
+                        leaveOffline("connection is back")
+                    } else if (probes == 0 && OfflineDecision.shouldProbe(lastProbeAt, now)) {
+                        // The device's own signal can stay wrong: ask Jolzplay directly now and then.
+                        probe { reachable -> if (reachable && offlineView != null) leaveOffline("Jolzplay answered although the device reports no internet") }
                     }
-                } else if (stuck && !NetworkStatus.isOnline(this@MainActivity)) {
-                    // No internet: reloading or restarting can't help and loops. Say so instead.
-                    NativeLog.add("Watchdog: page not answering and device is offline, showing No connection (${beatInfo()})")
-                    lastPong = now
-                    slowPongs = 0
-                    pingInFlight = false
-                    reloadedAt = 0L
-                    showOffline()
+                } else if (probes > 0) {
+                    // Waiting for the connection check started below.
+                } else if (stuck && now >= reachableUntil && !NetworkStatus.isOnline(this@MainActivity)) {
+                    // The device says it is offline. Check for real before saying so:
+                    // that signal is sometimes wrong while the internet works.
+                    probe { reachable ->
+                        if (!isResumed || PlayerActivity.isOpen || MultiViewActivity.isOpen) {
+                            // The screen changed while checking; the next check starts afresh.
+                        } else if (offlineView == null && OfflineDecision.next(false, false, reachable) == OfflineDecision.Action.SHOW_OFFLINE) {
+                            // No internet: reloading or restarting can't help and loops. Say so instead.
+                            NativeLog.add("Watchdog: page not answering, device reports no internet and Jolzplay is unreachable, showing No connection (${beatInfo()})")
+                            lastPong = SystemClock.elapsedRealtime()
+                            slowPongs = 0
+                            pingInFlight = false
+                            reloadedAt = 0L
+                            showOffline()
+                        } else if (reachable) {
+                            // Connected after all: the next check treats this as a stuck page (reload, then restart).
+                            NativeLog.add("Watchdog: device reports no internet but Jolzplay answered, recovering the page instead")
+                            reachableUntil = SystemClock.elapsedRealtime() + OfflineDecision.TRUST_MS
+                        }
+                    }
                 } else if (stuck && ((reloadedAt > 0 && now - reloadedAt > STUCK_MS) || now - lastRecovery < RECOVERY_COOLDOWN_MS)) {
                     // A reload didn't help (or it froze again soon after): restart the app.
                     NativeLog.add("Watchdog: page still stuck after reload, restarting app (${beatInfo()})")
@@ -165,8 +178,25 @@ class MainActivity : Activity() {
     }
 
     private var offlineView: android.view.View? = null
+    private var offlineStatus: android.widget.TextView? = null
+    private var offlineFocus: android.view.View? = null
+    private var retrying = false
+    // Connection checks in flight, when the last one started, and how long a success is trusted.
+    private var probes = 0
+    private var lastProbeAt = 0L
+    private var reachableUntil = 0L
 
-    /** Full-screen "No connection" message drawn natively, so it works even when the page is stuck. */
+    /** Asks Jolzplay directly whether the internet works; the answer arrives on the main thread. */
+    private fun probe(onResult: (Boolean) -> Unit) {
+        probes += 1
+        lastProbeAt = SystemClock.elapsedRealtime()
+        NetworkStatus.canReachApp(BuildConfig.START_URL) { reachable ->
+            probes -= 1
+            if (!isFinishing) onResult(reachable)
+        }
+    }
+
+    /** Full-screen "No connection" message drawn natively, so it works even when the page is stuck. It owns the remote while shown. */
     private fun showOffline() {
         if (offlineView != null || isFinishing) return
         hideLoading("no connection")
@@ -174,25 +204,62 @@ class MainActivity : Activity() {
         fun button(label: String, onClick: () -> Unit) = android.widget.Button(this).apply {
             text = label
             textSize = 18f
+            isAllCaps = false
             isFocusable = true
-            setPadding((24 * dp).toInt(), (12 * dp).toInt(), (24 * dp).toInt(), (12 * dp).toInt())
+            isFocusableInTouchMode = true
+            stateListAnimator = null
+            fun shape(fill: Int, stroke: Int) = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 10 * dp
+                setColor(fill)
+                setStroke((3 * dp).toInt(), stroke)
+            }
+            // The selected button is solid green; the others are dark, so the choice is unmistakable.
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), shape(0xFF79DA8D.toInt(), 0xFFFFFFFF.toInt()))
+                addState(intArrayOf(), shape(0xFF263044.toInt(), 0xFF3A465C.toInt()))
+            }
+            setTextColor(android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                intArrayOf(0xFF0B1220.toInt(), 0xFFE6EAF0.toInt()),
+            ))
+            setPadding((28 * dp).toInt(), (14 * dp).toInt(), (28 * dp).toInt(), (14 * dp).toInt())
+            setOnFocusChangeListener { v, focused -> if (focused) offlineFocus = v }
             setOnClickListener { onClick() }
         }
-        val retry = button("Try again") {
-            if (NetworkStatus.isOnline(this)) {
-                hideOffline(); reloadedAt = 0L; lastPong = SystemClock.elapsedRealtime(); showLoading("Preparing your content…", "Try again pressed"); webView.reload()
-            } else android.widget.Toast.makeText(this, "Still no connection.", android.widget.Toast.LENGTH_SHORT).show()
+        val retry = button("Try again") { tryAgain() }
+        val restart = button("Restart app") {
+            NativeLog.add("No connection: Restart app pressed")
+            offlineStatus?.text = "Restarting Jolzplay…"
+            // restartApp restarts the watchdog itself when it has to keep a recording alive.
+            watchdog.removeCallbacks(ping)
+            reachableUntil = SystemClock.elapsedRealtime() + OfflineDecision.TRUST_MS
+            restartApp()
         }
         val settings = button("Network settings") {
-            try { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
-            catch (_: Exception) { try { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) } catch (_: Exception) {} }
+            val opened = listOf(android.provider.Settings.ACTION_WIFI_SETTINGS, android.provider.Settings.ACTION_SETTINGS).any { action ->
+                try { startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
+            }
+            NativeLog.add("No connection: Network settings pressed (opened=$opened)")
+            if (!opened) offlineStatus?.text = "Couldn't open the settings from here. Hold the Home button on your remote, then choose Settings and Network."
         }
         val buttons = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER
-            addView(retry)
-            addView(android.widget.Space(this@MainActivity), android.widget.LinearLayout.LayoutParams((16 * dp).toInt(), 1))
-            addView(settings)
+            listOf(retry, restart, settings).forEachIndexed { index, b ->
+                if (index > 0) addView(android.widget.Space(this@MainActivity), android.widget.LinearLayout.LayoutParams((16 * dp).toInt(), 1))
+                b.id = android.view.View.generateViewId()
+                addView(b)
+            }
+        }
+        // Up and Down have nowhere to go, so they keep the current button selected.
+        listOf(retry, restart, settings).forEach { b -> b.nextFocusUpId = b.id; b.nextFocusDownId = b.id }
+        retry.nextFocusLeftId = retry.id
+        settings.nextFocusRightId = settings.id
+        val status = android.widget.TextView(this).apply {
+            textSize = 16f
+            setTextColor(0xFFF2C94C.toInt())
+            gravity = android.view.Gravity.CENTER
+            setPadding((32 * dp).toInt(), (20 * dp).toInt(), (32 * dp).toInt(), 0)
         }
         val box = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -206,22 +273,63 @@ class MainActivity : Activity() {
                 gravity = android.view.Gravity.CENTER
             })
             addView(android.widget.TextView(this@MainActivity).apply {
-                text = "Jolzplay can't reach the internet or your provider.\nCheck your connection. This screen closes by itself when it's back."
+                text = "Jolzplay can't reach the internet.\nCheck your Wi-Fi or router, then choose Try again. If it keeps happening, restart the app.\nThis screen closes by itself when the connection is back."
                 textSize = 18f
                 setTextColor(0xFFE6EAF0.toInt())
                 gravity = android.view.Gravity.CENTER
-                setPadding(0, (12 * dp).toInt(), 0, (24 * dp).toInt())
+                setPadding((32 * dp).toInt(), (12 * dp).toInt(), (32 * dp).toInt(), (24 * dp).toInt())
             })
             addView(buttons)
+            addView(status)
         }
         addContentView(box, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         offlineView = box
+        offlineStatus = status
+        offlineFocus = retry
+        retrying = false
         retry.requestFocus()
+    }
+
+    /** Keeps the remote on the No connection buttons; the page behind them must never take it. */
+    private fun focusOffline() {
+        val target = offlineFocus ?: return
+        if (!target.hasFocus()) target.requestFocus()
+    }
+
+    /** Try again (button or Back): always answers, by really checking the connection. */
+    private fun tryAgain() {
+        if (offlineView == null || retrying) return
+        if (NetworkStatus.isOnline(this)) { leaveOffline("Try again pressed"); return }
+        retrying = true
+        offlineStatus?.text = "Checking your connection…"
+        probe { reachable ->
+            retrying = false
+            if (offlineView == null) return@probe
+            NativeLog.add("No connection: Try again pressed (device reports no internet, Jolzplay reachable=$reachable)")
+            if (reachable) leaveOffline("Try again pressed, Jolzplay answered")
+            else offlineStatus?.text = "Still can't reach the internet. Check your Wi-Fi or router, or restart the app."
+        }
+    }
+
+    /** The connection works again: close the screen and load the page afresh. */
+    private fun leaveOffline(why: String) {
+        NativeLog.add("Leaving No connection: $why")
+        val now = SystemClock.elapsedRealtime()
+        hideOffline()
+        reloadedAt = 0L
+        lastPong = now
+        slowPongs = 0
+        pingInFlight = false
+        reachableUntil = now + OfflineDecision.TRUST_MS
+        showLoading("Preparing your content…", why)
+        webView.reload()
     }
 
     private fun hideOffline() {
         val v = offlineView ?: return
         offlineView = null
+        offlineStatus = null
+        offlineFocus = null
         (v.parent as? android.view.ViewGroup)?.removeView(v)
         webView.requestFocus()
     }
@@ -270,6 +378,20 @@ class MainActivity : Activity() {
 
         override fun onPageFinished(view: WebView, url: String?) {
             NativeLog.add("Page finished loading: ${android.net.Uri.parse(url ?: "").path}")
+        }
+
+        // The page itself could not be loaded (for example starting or restarting without
+        // internet): show No connection instead of the browser's own error page.
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+            if (!request.isForMainFrame || view !== webView) return
+            NativeLog.add("Page failed to load (${error.errorCode} ${error.description})")
+            if (offlineView != null || probes > 0 || NetworkStatus.isOnline(this@MainActivity)) return
+            probe { reachable ->
+                if (!reachable && offlineView == null && !NetworkStatus.isOnline(this@MainActivity)) {
+                    NativeLog.add("Page failed to load and Jolzplay is unreachable, showing No connection")
+                    showOffline()
+                }
+            }
         }
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -327,6 +449,8 @@ class MainActivity : Activity() {
         bodies.clear()
         webView = createWebView()
         offlineView = null
+        offlineStatus = null
+        offlineFocus = null
         // setContentView drops every layered view, the loading screen included.
         loadingView = null
         loadingText = null
@@ -371,7 +495,7 @@ class MainActivity : Activity() {
                     webView.evaluateJavascript("window.__streamDeckClosed && window.__streamDeckClosed(), 1") {
                         NativeLog.add("Page handled the close message after ${SystemClock.elapsedRealtime() - sentAt} ms")
                     }
-                    webView.requestFocus()
+                    if (offlineView == null) webView.requestFocus() else focusOffline()
                 }
             }
 
@@ -426,7 +550,7 @@ class MainActivity : Activity() {
         if (::webView.isInitialized) {
             // Hand the remote back to the page: without Android focus the WebView gets no arrow/OK presses.
             val hadFocus = webView.hasFocus()
-            webView.requestFocus()
+            if (offlineView == null) webView.requestFocus() else focusOffline()
             NativeLog.add("App resumed (page had focus=$hadFocus, has focus=${webView.hasFocus()})")
             webView.evaluateJavascript("window.__streamDeckResumed && window.__streamDeckResumed()", null)
         }
@@ -463,7 +587,9 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && ::webView.isInitialized && !webView.hasFocus()) webView.requestFocus()
+        if (!hasFocus || !::webView.isInitialized) return
+        if (offlineView != null) focusOffline()
+        else if (!webView.hasFocus()) webView.requestFocus()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -475,7 +601,12 @@ class MainActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (offlineView != null) {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
+            // Back retries instead of doing nothing; every other press belongs to the buttons.
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) tryAgain()
+                return true
+            }
+            focusOffline()
             return super.dispatchKeyEvent(event)
         }
         if (event.keyCode == KeyEvent.KEYCODE_SEARCH || event.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST) {

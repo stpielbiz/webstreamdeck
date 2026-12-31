@@ -16,4 +16,32 @@ object NetworkStatus {
             true
         }
     }
+
+    /**
+     * Really contacts the app's website (any answer counts), because the device's
+     * own "internet confirmed" signal can stay wrong while streaming would work.
+     * The result is delivered on the main thread.
+     */
+    fun canReachApp(url: String, onResult: (Boolean) -> Unit) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val reachable = try {
+                val origin = java.net.URL(url).let { java.net.URL(it.protocol, it.host, it.port, "/") }
+                val connection = origin.openConnection() as java.net.HttpURLConnection
+                try {
+                    connection.requestMethod = "HEAD"
+                    connection.connectTimeout = 4_000
+                    connection.readTimeout = 4_000
+                    connection.instanceFollowRedirects = false
+                    connection.useCaches = false
+                    connection.responseCode > 0
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (_: Exception) {
+                false
+            }
+            main.post { onResult(reachable) }
+        }.start()
+    }
 }
