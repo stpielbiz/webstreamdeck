@@ -2,24 +2,35 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 import type { AccountAccess } from "@/lib/account-access";
+import { accessLevel, autoRenews } from "@/lib/access-level";
 
 export const getAccountAccess = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<AccountAccess> => {
     const { data, error } = await context.supabase
       .from("account_access")
-      .select("expires_at, never_expires, transfer_claimed_at")
+      .select("expires_at, never_expires, transfer_claimed_at, grace_until, subscription_status, cancel_at_period_end, stripe_customer_id")
       .eq("user_id", context.userId)
       .maybeSingle();
     if (error) throw new Error("Could not check account access");
 
-    const expiresAt = data?.expires_at ?? null;
-    const neverExpires = data?.never_expires ?? false;
+    const state = {
+      expiresAt: data?.expires_at ?? null,
+      neverExpires: data?.never_expires ?? false,
+      graceUntil: data?.grace_until ?? null,
+      subscriptionStatus: data?.subscription_status ?? null,
+      cancelAtPeriodEnd: data?.cancel_at_period_end ?? false,
+    };
+    const level = accessLevel(state);
     return {
-      expiresAt,
-      neverExpires,
+      expiresAt: state.expiresAt,
+      neverExpires: state.neverExpires,
       transferClaimedAt: data?.transfer_claimed_at ?? null,
-      expired: !neverExpires && (!expiresAt || new Date(expiresAt).getTime() <= Date.now()),
+      expired: level === "expired",
+      level,
+      graceUntil: state.graceUntil,
+      autoRenew: autoRenews(state),
+      hasBilling: !!data?.stripe_customer_id,
     };
   });
 

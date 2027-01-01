@@ -2,6 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 
+import { accessLevel, autoRenews, type AccessLevel } from "./access-level";
+import { cancelSubscriptionFor } from "./billing.server";
+
 export type AdminUser = {
   id: string;
   email: string | null;
@@ -16,6 +19,10 @@ export type AdminUser = {
   neverExpires: boolean;
   transferClaimedAt: string | null;
   expired: boolean;
+  level: AccessLevel;
+  graceUntil: string | null;
+  subscriptionStatus: string | null;
+  autoRenew: boolean;
 };
 
 /** True only when the caller holds the admin role. */
@@ -56,7 +63,7 @@ export const listAccounts = createServerFn({ method: "GET" })
       supabaseAdmin.from("playlists").select("user_id"),
       supabaseAdmin.from("favorites").select("user_id"),
       supabaseAdmin.from("watch_progress").select("user_id"),
-      supabaseAdmin.from("account_access").select("user_id, expires_at, never_expires, transfer_claimed_at"),
+      supabaseAdmin.from("account_access").select("user_id, expires_at, never_expires, transfer_claimed_at, grace_until, subscription_status, cancel_at_period_end"),
     ]);
 
     const admins = new Set(
@@ -76,6 +83,13 @@ export const listAccounts = createServerFn({ method: "GET" })
       const accountAccess = accessByUser.get(user.id);
       const expiresAt = accountAccess?.expires_at ?? null;
       const neverExpires = accountAccess?.never_expires ?? false;
+      const state = {
+        expiresAt, neverExpires,
+        graceUntil: accountAccess?.grace_until ?? null,
+        subscriptionStatus: accountAccess?.subscription_status ?? null,
+        cancelAtPeriodEnd: accountAccess?.cancel_at_period_end ?? false,
+      };
+      const level = accessLevel(state);
       return {
       id: user.id,
       email: user.email ?? null,
@@ -89,7 +103,11 @@ export const listAccounts = createServerFn({ method: "GET" })
       expiresAt,
       neverExpires,
       transferClaimedAt: accountAccess?.transfer_claimed_at ?? null,
-      expired: !neverExpires && (!expiresAt || new Date(expiresAt).getTime() <= Date.now()),
+      expired: level === "expired",
+      level,
+      graceUntil: state.graceUntil,
+      subscriptionStatus: state.subscriptionStatus,
+      autoRenew: autoRenews(state),
     };
     });
   });
@@ -116,6 +134,7 @@ export const setAccountAccess = createServerFn({ method: "POST" })
       expires_at: data.expiresAt,
       never_expires: data.neverExpires,
       transfer_claimed_at: null,
+      grace_until: null,
     }, { onConflict: "user_id" });
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -179,6 +198,13 @@ export const deleteAccount = createServerFn({ method: "POST" })
     await assertAdmin(context);
     if (data.userId === context.userId) throw new Error("You cannot delete your own account");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Stop the card subscription first so a removed account is never charged again.
+    try {
+      await cancelSubscriptionFor(data.userId);
+    } catch (error) {
+      console.error("Could not cancel subscription", error);
+      throw new Error("This account has a card subscription that could not be cancelled. Cancel it in Stripe, then delete the account.");
+    }
     await supabaseAdmin.from("favorites").delete().eq("user_id", data.userId);
     await supabaseAdmin.from("watch_progress").delete().eq("user_id", data.userId);
     await supabaseAdmin.from("playlists").delete().eq("user_id", data.userId);

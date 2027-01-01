@@ -5,12 +5,14 @@
 //     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { workflowsPlugin } from "@lovable.dev/workflows-sdk/vite";
 import { loadEnv } from "vite";
 import path from "node:path";
 
 Object.assign(process.env, loadEnv(process.env['NODE_ENV'] || "development", process.cwd(), ""));
 
 export default defineConfig({
+  plugins: [workflowsPlugin()],
   vite: {
     resolve: {
       alias: {

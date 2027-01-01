@@ -23,6 +23,7 @@ import { Route as AuthenticatedFavoritesRouteImport } from './routes/_authentica
 import { Route as AuthenticatedFranchisesRouteImport } from './routes/_authenticated/franchises'
 import { Route as AuthenticatedGuideRouteImport } from './routes/_authenticated/guide'
 import { Route as AuthenticatedLiveRouteImport } from './routes/_authenticated/live'
+import { Route as AuthenticatedPayRouteImport } from './routes/_authenticated/pay'
 import { Route as AuthenticatedPlaylistsRouteImport } from './routes/_authenticated/playlists'
 import { Route as AuthenticatedRecordingsRouteImport } from './routes/_authenticated/recordings'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
@@ -40,7 +41,9 @@ import { Route as AuthenticatedTvMoviesRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedTvRecordingsRouteImport } from './routes/_authenticated/tv.recordings'
 import { Route as AuthenticatedTvSeriesRouteImport } from './routes/_authenticated/tv.series'
 import { Route as ApiPublicStreamRouteImport } from './routes/api/public/stream'
+import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe-webhook'
 import { Route as AuthenticatedTvShowIdRouteImport } from './routes/_authenticated/tv.show.$id'
+import { Route as ApiWorkflowsWorkflowIdStepsRouteImport } from './routes/api/workflows/$workflowId/steps'
 import { Route as LovableEmailTransactionalPreviewRouteImport } from './routes/lovable/email/transactional/preview'
 import { Route as AuthenticatedTvWatchMovieIdRouteImport } from './routes/_authenticated/tv.watch.movie.$id'
 import { Route as AuthenticatedTvWatchSeriesIdRouteImport } from './routes/_authenticated/tv.watch.series.$id'
@@ -112,6 +115,11 @@ const AuthenticatedGuideRoute = AuthenticatedGuideRouteImport.update({
 const AuthenticatedLiveRoute = AuthenticatedLiveRouteImport.update({
   id: '/live',
   path: '/live',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPayRoute = AuthenticatedPayRouteImport.update({
+  id: '/pay',
+  path: '/pay',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedPlaylistsRoute = AuthenticatedPlaylistsRouteImport.update({
@@ -204,11 +212,22 @@ const ApiPublicStreamRoute = ApiPublicStreamRouteImport.update({
   path: '/api/public/stream',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicStripeWebhookRoute = ApiPublicStripeWebhookRouteImport.update({
+  id: '/api/public/stripe-webhook',
+  path: '/api/public/stripe-webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedTvShowIdRoute = AuthenticatedTvShowIdRouteImport.update({
   id: '/tv/show/$id',
   path: '/tv/show/$id',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiWorkflowsWorkflowIdStepsRoute =
+  ApiWorkflowsWorkflowIdStepsRouteImport.update({
+    id: '/api/workflows/$workflowId/steps',
+    path: '/api/workflows/$workflowId/steps',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const LovableEmailTransactionalPreviewRoute =
   LovableEmailTransactionalPreviewRouteImport.update({
     id: '/lovable/email/transactional/preview',
@@ -242,6 +261,7 @@ export interface FileRoutesByFullPath {
   '/franchises': typeof AuthenticatedFranchisesRoute
   '/guide': typeof AuthenticatedGuideRoute
   '/live': typeof AuthenticatedLiveRoute
+  '/pay': typeof AuthenticatedPayRoute
   '/playlists': typeof AuthenticatedPlaylistsRoute
   '/recordings': typeof AuthenticatedRecordingsRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -256,10 +276,12 @@ export interface FileRoutesByFullPath {
   '/tv/recordings': typeof AuthenticatedTvRecordingsRoute
   '/tv/series': typeof AuthenticatedTvSeriesRoute
   '/api/public/stream': typeof ApiPublicStreamRoute
+  '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
   '/movies/': typeof AuthenticatedMoviesIndexRoute
   '/series/': typeof AuthenticatedSeriesIndexRoute
   '/tv/': typeof AuthenticatedTvIndexRoute
   '/tv/show/$id': typeof AuthenticatedTvShowIdRoute
+  '/api/workflows/$workflowId/steps': typeof ApiWorkflowsWorkflowIdStepsRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
   '/tv/watch/movie/$id': typeof AuthenticatedTvWatchMovieIdRoute
   '/tv/watch/series/$id': typeof AuthenticatedTvWatchSeriesIdRoute
@@ -278,6 +300,7 @@ export interface FileRoutesByTo {
   '/franchises': typeof AuthenticatedFranchisesRoute
   '/guide': typeof AuthenticatedGuideRoute
   '/live': typeof AuthenticatedLiveRoute
+  '/pay': typeof AuthenticatedPayRoute
   '/playlists': typeof AuthenticatedPlaylistsRoute
   '/recordings': typeof AuthenticatedRecordingsRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -292,10 +315,12 @@ export interface FileRoutesByTo {
   '/tv/recordings': typeof AuthenticatedTvRecordingsRoute
   '/tv/series': typeof AuthenticatedTvSeriesRoute
   '/api/public/stream': typeof ApiPublicStreamRoute
+  '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
   '/movies': typeof AuthenticatedMoviesIndexRoute
   '/series': typeof AuthenticatedSeriesIndexRoute
   '/tv': typeof AuthenticatedTvIndexRoute
   '/tv/show/$id': typeof AuthenticatedTvShowIdRoute
+  '/api/workflows/$workflowId/steps': typeof ApiWorkflowsWorkflowIdStepsRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
   '/tv/watch/movie/$id': typeof AuthenticatedTvWatchMovieIdRoute
   '/tv/watch/series/$id': typeof AuthenticatedTvWatchSeriesIdRoute
@@ -316,6 +341,7 @@ export interface FileRoutesById {
   '/_authenticated/franchises': typeof AuthenticatedFranchisesRoute
   '/_authenticated/guide': typeof AuthenticatedGuideRoute
   '/_authenticated/live': typeof AuthenticatedLiveRoute
+  '/_authenticated/pay': typeof AuthenticatedPayRoute
   '/_authenticated/playlists': typeof AuthenticatedPlaylistsRoute
   '/_authenticated/recordings': typeof AuthenticatedRecordingsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
@@ -330,10 +356,12 @@ export interface FileRoutesById {
   '/_authenticated/tv/recordings': typeof AuthenticatedTvRecordingsRoute
   '/_authenticated/tv/series': typeof AuthenticatedTvSeriesRoute
   '/api/public/stream': typeof ApiPublicStreamRoute
+  '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
   '/_authenticated/movies/': typeof AuthenticatedMoviesIndexRoute
   '/_authenticated/series/': typeof AuthenticatedSeriesIndexRoute
   '/_authenticated/tv/': typeof AuthenticatedTvIndexRoute
   '/_authenticated/tv/show/$id': typeof AuthenticatedTvShowIdRoute
+  '/api/workflows/$workflowId/steps': typeof ApiWorkflowsWorkflowIdStepsRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
   '/_authenticated/tv/watch/movie/$id': typeof AuthenticatedTvWatchMovieIdRoute
   '/_authenticated/tv/watch/series/$id': typeof AuthenticatedTvWatchSeriesIdRoute
@@ -354,6 +382,7 @@ export interface FileRouteTypes {
     | '/franchises'
     | '/guide'
     | '/live'
+    | '/pay'
     | '/playlists'
     | '/recordings'
     | '/settings'
@@ -368,10 +397,12 @@ export interface FileRouteTypes {
     | '/tv/recordings'
     | '/tv/series'
     | '/api/public/stream'
+    | '/api/public/stripe-webhook'
     | '/movies/'
     | '/series/'
     | '/tv/'
     | '/tv/show/$id'
+    | '/api/workflows/$workflowId/steps'
     | '/lovable/email/transactional/preview'
     | '/tv/watch/movie/$id'
     | '/tv/watch/series/$id'
@@ -390,6 +421,7 @@ export interface FileRouteTypes {
     | '/franchises'
     | '/guide'
     | '/live'
+    | '/pay'
     | '/playlists'
     | '/recordings'
     | '/settings'
@@ -404,10 +436,12 @@ export interface FileRouteTypes {
     | '/tv/recordings'
     | '/tv/series'
     | '/api/public/stream'
+    | '/api/public/stripe-webhook'
     | '/movies'
     | '/series'
     | '/tv'
     | '/tv/show/$id'
+    | '/api/workflows/$workflowId/steps'
     | '/lovable/email/transactional/preview'
     | '/tv/watch/movie/$id'
     | '/tv/watch/series/$id'
@@ -427,6 +461,7 @@ export interface FileRouteTypes {
     | '/_authenticated/franchises'
     | '/_authenticated/guide'
     | '/_authenticated/live'
+    | '/_authenticated/pay'
     | '/_authenticated/playlists'
     | '/_authenticated/recordings'
     | '/_authenticated/settings'
@@ -441,10 +476,12 @@ export interface FileRouteTypes {
     | '/_authenticated/tv/recordings'
     | '/_authenticated/tv/series'
     | '/api/public/stream'
+    | '/api/public/stripe-webhook'
     | '/_authenticated/movies/'
     | '/_authenticated/series/'
     | '/_authenticated/tv/'
     | '/_authenticated/tv/show/$id'
+    | '/api/workflows/$workflowId/steps'
     | '/lovable/email/transactional/preview'
     | '/_authenticated/tv/watch/movie/$id'
     | '/_authenticated/tv/watch/series/$id'
@@ -460,6 +497,8 @@ export interface RootRouteChildren {
   GetAppRoute: typeof GetAppRoute
   TvPairRoute: typeof TvPairRoute
   ApiPublicStreamRoute: typeof ApiPublicStreamRoute
+  ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
+  ApiWorkflowsWorkflowIdStepsRoute: typeof ApiWorkflowsWorkflowIdStepsRoute
   LovableEmailTransactionalPreviewRoute: typeof LovableEmailTransactionalPreviewRoute
 }
 
@@ -561,6 +600,13 @@ declare module '@tanstack/react-router' {
       path: '/live'
       fullPath: '/live'
       preLoaderRoute: typeof AuthenticatedLiveRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/pay': {
+      id: '/_authenticated/pay'
+      path: '/pay'
+      fullPath: '/pay'
+      preLoaderRoute: typeof AuthenticatedPayRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/playlists': {
@@ -682,12 +728,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/stripe-webhook': {
+      id: '/api/public/stripe-webhook'
+      path: '/api/public/stripe-webhook'
+      fullPath: '/api/public/stripe-webhook'
+      preLoaderRoute: typeof ApiPublicStripeWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/tv/show/$id': {
       id: '/_authenticated/tv/show/$id'
       path: '/tv/show/$id'
       fullPath: '/tv/show/$id'
       preLoaderRoute: typeof AuthenticatedTvShowIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/workflows/$workflowId/steps': {
+      id: '/api/workflows/$workflowId/steps'
+      path: '/api/workflows/$workflowId/steps'
+      fullPath: '/api/workflows/$workflowId/steps'
+      preLoaderRoute: typeof ApiWorkflowsWorkflowIdStepsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/lovable/email/transactional/preview': {
       id: '/lovable/email/transactional/preview'
@@ -721,6 +781,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedFranchisesRoute: typeof AuthenticatedFranchisesRoute
   AuthenticatedGuideRoute: typeof AuthenticatedGuideRoute
   AuthenticatedLiveRoute: typeof AuthenticatedLiveRoute
+  AuthenticatedPayRoute: typeof AuthenticatedPayRoute
   AuthenticatedPlaylistsRoute: typeof AuthenticatedPlaylistsRoute
   AuthenticatedRecordingsRoute: typeof AuthenticatedRecordingsRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
@@ -749,6 +810,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedFranchisesRoute: AuthenticatedFranchisesRoute,
   AuthenticatedGuideRoute: AuthenticatedGuideRoute,
   AuthenticatedLiveRoute: AuthenticatedLiveRoute,
+  AuthenticatedPayRoute: AuthenticatedPayRoute,
   AuthenticatedPlaylistsRoute: AuthenticatedPlaylistsRoute,
   AuthenticatedRecordingsRoute: AuthenticatedRecordingsRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
@@ -782,6 +844,8 @@ const rootRouteChildren: RootRouteChildren = {
   GetAppRoute: GetAppRoute,
   TvPairRoute: TvPairRoute,
   ApiPublicStreamRoute: ApiPublicStreamRoute,
+  ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
+  ApiWorkflowsWorkflowIdStepsRoute: ApiWorkflowsWorkflowIdStepsRoute,
   LovableEmailTransactionalPreviewRoute: LovableEmailTransactionalPreviewRoute,
 }
 export const routeTree = rootRouteImport

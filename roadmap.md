@@ -40,3 +40,5 @@
 - [done] Single-stream restarts: the playback Down bar no longer lists the channel on screen (OK on it restarted the stream), and Multi-view frees its provider connections the moment it closes. Unit tests pass; the Multi-view part needs the next Fire TV app build and a device test.
 - [done] Closing a channel on Fire TV now drops its provider connection immediately instead of when Android destroys the player. Needs the next Fire TV app build and a device test.
 - [done] Fire TV "No connection" screen: buttons keep the remote, Try again really checks, Restart app added, and the screen only appears when Jolzplay is truly unreachable. Decision tests pass; needs the next Fire TV app build and a check on a real device.
+
+- [in progress] Yearly card subscription through the owner's Stripe account (checkout, automatic activation, billing page, 7-day renewal email, 48h live-only grace) and 3-panel Admin with Payments & Billing settings. Waiting on: Stripe secret key, webhook secret and price ID from the owner; publish.

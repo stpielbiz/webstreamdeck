@@ -15,7 +15,7 @@ import { useProgress, useFavorites, useToggleFavorite, useClearProgress, isFavor
 import { SectionMenu } from "@/components/layered-navigation";
 import { FavouritesLists } from "@/components/favourites-lists";
 import { RemoveConfirmDialog } from "@/components/remove-confirm-dialog";
-import { useAccountAccess } from "@/lib/account-access";
+import { useAccessLevel } from "@/lib/account-access";
 import { hasCompletedDetailsUpdate } from "@/lib/library-sync";
 import { DetailsUpdateHint } from "@/components/details-update-hint";
 import { useState } from "react";
@@ -48,7 +48,7 @@ function Dashboard() {
   const toggleFavorite = useToggleFavorite();
   const clearProgress = useClearProgress();
   const [removing, setRemoving] = useState<ProgressRow | null>(null);
-  const expired = useAccountAccess().data?.expired === true;
+  const expired = useAccessLevel() !== "full"; // Home content is for full access; live-only accounts use the Live TV menu entry
   const movieItems = queryClient.getQueryData<CatalogItem[]>(["system-catalogue", activeId, "movie"]);
   const showItems = queryClient.getQueryData<CatalogItem[]>(["system-catalogue", activeId, "series"]);
   // Count only the saved lists; never scan every title's metadata on Home.

@@ -29,7 +29,9 @@
 - Saved franchise collections are account-owned and the Franchise navigation is conditional on at least one saved collection — empty accounts are not given a dead-end menu.
 - All search inputs use the shared SearchField with local draft state and confirmation on Enter, blur or keyboard dismissal; native Back is consumed before page navigation — no per-letter requests.
 - Fire TV display density is an account setting applied through the shared TV shell and root sizing selectors, never browser zoom — stable focus geometry.
-- Account expiry is stored separately from roles; expired accounts retain only Home, Settings, and sign-out access.
+- Account expiry is stored separately from roles; access has three levels decided only by `accessLevel`/`canOpen` in `src/lib/access-level.ts` (full, live-only grace, expired) — nav, redirects and Admin must not re-derive them.
+- Card billing talks to Stripe through the fetch client in `stripe.server.ts` (no SDK — Workers runtime); the webhook only reads a subscription ID, then `syncSubscription` re-reads that subscription from Stripe and applies the pure `subscriptionUpdate` rules — repeat and out-of-order events converge. Every Stripe object carries `metadata.app`, because the Stripe account is shared with another app.
+- Recurring work runs as App Workflows under `src/lib/workflows` (renewal reminders daily), never cron jobs or page timers.
 - Multi-view: one player per screen; Recents capped at 10/playlist.
 - Public homepage copy, actions and feature cards live in src/content/homepage.ts — edit content without touching layout.
 - Subdirectory notes: `native-app/AGENTS.md` covers the Fire TV app (JS bridge, packaging, recording, in-app upgrades) — read it before changing files there.

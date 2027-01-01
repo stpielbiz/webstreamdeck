@@ -28,7 +28,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { SubscriptionBanner } from "@/components/subscription-banner";
 import { FullUpdateCard } from "@/components/full-update-card";
 import { LiveNowShelf } from "@/components/live-now-shelf";
-import { useAccountAccess } from "@/lib/account-access";
+import { useAccessLevel } from "@/lib/account-access";
 
 export const Route = createFileRoute("/_authenticated/tv/")({
   head: () => ({
@@ -60,7 +60,7 @@ function TvHome() {
   const [removing, setRemoving] = useState<ProgressRow | null>(null);
   const toggleFavorite = useToggleFavorite();
   const clearProgress = useClearProgress();
-  const expired = useAccountAccess().data?.expired === true;
+  const expired = useAccessLevel() !== "full"; // Home content is for full access; live-only accounts use the Live TV menu entry
   const checkForUpdates = () => {
     const native = window.StreamDeckNative;
     const hasNativeCheck = typeof native?.checkForUpdates === "function";
@@ -130,7 +130,7 @@ function TvHome() {
         </aside>
         <main data-tv-zone="home-content" data-tv-zone-order="2" data-horizontal-nav="true" className="scrollbar-thin min-h-0 overflow-y-auto overscroll-contain pr-2">
           <div className={focusedSection === "Home" ? "space-y-5 pb-6" : "hidden"} aria-hidden={focusedSection !== "Home"}>
-              <SubscriptionBanner />
+              <SubscriptionBanner tv />
               {!expired && <FullUpdateCard />}
               {!expired && activeId && <div className="sticky top-0 z-20 bg-background pb-3"><GlobalSearch /></div>}
               {!expired && <>

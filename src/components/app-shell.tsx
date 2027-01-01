@@ -27,6 +27,7 @@ import { useSpatialNav } from "@/lib/use-spatial-nav";
 import { useSavedFranchises } from "@/lib/saved-franchises";
 import { useTvScreenSize } from "@/lib/playlist-sync";
 import { useAccountAccess } from "@/lib/account-access";
+import { canOpen } from "@/lib/access-level";
 import { AccountExpiryBadge } from "@/components/account-expiry-badge";
 import { signedOutPath } from "@/lib/fire-tv-device";
 import { clearAuthBackup } from "@/lib/session-keeper";
@@ -69,18 +70,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   const tvMode = tvRoute || tvContext;
   const tvScreenSize = useTvScreenSize();
   const accountAccess = useAccountAccess();
-  const expired = accountAccess.data?.expired === true;
-  const allowedWhileExpired = pathname === "/dashboard" || pathname === "/tv" || pathname === "/settings";
+  const level = accountAccess.data?.level ?? (accountAccess.data?.expired ? "expired" : "full");
+  const expired = level !== "full";
+  const allowedWhileExpired = canOpen(level, pathname);
   useEffect(() => {
     if (expired && !allowedWhileExpired) {
       // Say why the page closed — a silent bounce looked like the form crashing.
-      toast.error("Your Jolzplay account has expired", {
+      toast.error(level === "live-only" ? "Only live channels are available" : "Your Jolzplay account has expired", {
         id: "account-expired",
-        description: "Renew from Home to use this page again.",
+        description: level === "live-only" ? "Your renewal payment didn't go through. Update your card from Home to use this page again." : "Renew from Home to use this page again.",
       });
       void navigate({ to: tvMode ? "/tv" : "/dashboard", replace: true });
     }
-  }, [allowedWhileExpired, expired, navigate, tvMode]);
+  }, [allowedWhileExpired, expired, level, navigate, tvMode]);
   useEffect(() => {
     if (tvMode) document.documentElement.dataset['tvScreenSize'] = tvScreenSize;
     else delete document.documentElement.dataset['tvScreenSize'];
@@ -146,7 +148,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <nav className="flex flex-col gap-1">
           {navItems.map(({ to, label, icon: Icon }) => {
-            const disabled = expired && to !== "/dashboard" && to !== "/settings";
+            const disabled = !canOpen(level, to);
             return disabled ? (
               <span key={to} aria-disabled="true" className="flex cursor-not-allowed items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground/45">
                 <Icon className="size-4" />{label}
@@ -188,7 +190,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-2 overflow-x-auto border-b border-border bg-sidebar px-3 py-2 md:hidden">
           {navItems.map(({ to, label, icon: Icon }) => {
-            const disabled = expired && to !== "/dashboard" && to !== "/settings";
+            const disabled = !canOpen(level, to);
             return disabled ? <span key={to} aria-disabled="true" className="flex shrink-0 cursor-not-allowed items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground/45"><Icon className="size-3.5" />{label}</span> : <Link key={to} to={to} className="flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-sidebar-foreground/75" activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground" }}><Icon className="size-3.5" />{label}</Link>;
           })}
         </header>

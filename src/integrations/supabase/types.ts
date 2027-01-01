@@ -16,29 +16,84 @@ export type Database = {
     Tables: {
       account_access: {
         Row: {
+          cancel_at_period_end: boolean
           created_at: string
           expires_at: string | null
+          grace_until: string | null
           never_expires: boolean
+          reminder_sent_for: string | null
+          stripe_customer_id: string | null
+          stripe_subscription_id: string | null
+          subscription_status: string | null
           transfer_claimed_at: string | null
           updated_at: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          cancel_at_period_end?: boolean
           created_at?: string
           expires_at?: string | null
+          grace_until?: string | null
           never_expires?: boolean
+          reminder_sent_for?: string | null
+          stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
+          subscription_status?: string | null
           transfer_claimed_at?: string | null
           updated_at?: string
           user_id: string
         }
         Update: {
+          cancel_at_period_end?: boolean
           created_at?: string
           expires_at?: string | null
+          grace_until?: string | null
           never_expires?: boolean
+          reminder_sent_for?: string | null
+          stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
+          subscription_status?: string | null
           transfer_claimed_at?: string | null
           updated_at?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      billing_settings: {
+        Row: {
+          grace_hours: number
+          id: boolean
+          paypal_enabled: boolean
+          price_label: string
+          reminder_days: number
+          reminder_enabled: boolean
+          stripe_enabled: boolean
+          stripe_price_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          grace_hours?: number
+          id?: boolean
+          paypal_enabled?: boolean
+          price_label?: string
+          reminder_days?: number
+          reminder_enabled?: boolean
+          stripe_enabled?: boolean
+          stripe_price_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          grace_hours?: number
+          id?: boolean
+          paypal_enabled?: boolean
+          price_label?: string
+          reminder_days?: number
+          reminder_enabled?: boolean
+          stripe_enabled?: boolean
+          stripe_price_id?: string | null
+          updated_at?: string
         }
         Relationships: []
       }
