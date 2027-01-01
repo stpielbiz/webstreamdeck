@@ -27,7 +27,6 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var appUpdater: AppUpdater
     private var lastPlayerClosedAt = 0L
-    private var lastPlayRequestAt = 0L
 
     // Watchdog: if the page stops answering (stuck script or memory thrash),
     // reload it; if a reload doesn't bring it back, restart the app — nobody
@@ -653,7 +652,15 @@ class MainActivity : Activity() {
 
     inner class Bridge {
         @JavascriptInterface
-        fun isPlayerOpen(): Boolean = PlayerActivity.isOpen
+        fun isPlayerOpen(): Boolean = PlayerActivity.isOpen || MultiViewActivity.isOpen
+
+        @JavascriptInterface
+        fun immediatePlayback(): Boolean = true
+
+        private fun launchFailed(reason: String) {
+            NativeLog.add("Play request refused: $reason")
+            webView.evaluateJavascript("window.__streamDeckLaunchFailed && window.__streamDeckLaunchFailed()", null)
+        }
 
         /** Private backup of the sign-in so a lost web view session doesn't need a new code. */
         @JavascriptInterface
@@ -696,44 +703,49 @@ class MainActivity : Activity() {
         /** Open Multi-view with up to four live channels: JSON array of {url,title}. */
         @JavascriptInterface
         fun playMulti(json: String) {
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (PlayerActivity.isOpen || MultiViewActivity.isOpen || now - lastPlayRequestAt < 3000) return
-            lastPlayRequestAt = now
-            val intent = Intent(this@MainActivity, MultiViewActivity::class.java).apply {
-                putExtra(MultiViewActivity.EXTRA_SCREENS, json)
+            runOnUiThread {
+                if (PlayerActivity.isOpen || !MultiViewActivity.reserveLaunch()) {
+                    launchFailed("another player is open")
+                    return@runOnUiThread
+                }
+                val intent = Intent(this@MainActivity, MultiViewActivity::class.java).apply {
+                    putExtra(MultiViewActivity.EXTRA_SCREENS, json)
+                }
+                try { startActivity(intent) } catch (_: Exception) {
+                    MultiViewActivity.rejectLaunch()
+                    launchFailed("Multi-view could not open")
+                }
             }
-            runOnUiThread { startActivity(intent) }
         }
 
         @JavascriptInterface
         fun play(json: String) {
-            val request = try {
-                JSONObject(json)
-            } catch (_: Exception) {
-                return
+            val request = try { JSONObject(json) } catch (_: Exception) {
+                runOnUiThread { launchFailed("invalid request") }; return
             }
             val url = request.optString("url")
-            if (!url.startsWith("http")) return
-            // Ignore repeat requests while a player is open or just closed, so a
-            // misbehaving page can never stack players and freeze the device.
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (PlayerActivity.isOpen || now - lastPlayRequestAt < 3000 || now - lastPlayerClosedAt < 1500) {
-                NativeLog.add("Play request ignored (player open=${PlayerActivity.isOpen})")
-                return
+            if (!url.startsWith("http")) {
+                runOnUiThread { launchFailed("invalid stream address") }; return
             }
-            lastPlayRequestAt = now
-            NativeLog.add("Opening player (live=${request.optBoolean("live")})")
-            // Recent channels are a live-TV shortcut; drop them so a movie or show
-            // never inherits the previous Live TV session's list.
-            if (!request.optBoolean("live")) PlayerActivity.recentChannels = emptyList()
-            val intent = Intent(this@MainActivity, PlayerActivity::class.java).apply {
-                putExtra(PlayerActivity.EXTRA_URL, url)
-                putExtra(PlayerActivity.EXTRA_TITLE, request.optString("title"))
-                putExtra(PlayerActivity.EXTRA_LIVE, request.optBoolean("live"))
-                putExtra(PlayerActivity.EXTRA_START, request.optDouble("startPosition", 0.0))
-                putExtra(PlayerActivity.EXTRA_HAS_NEXT, request.optBoolean("hasNext"))
+            runOnUiThread {
+                if (MultiViewActivity.isOpen || !PlayerActivity.reserveLaunch()) {
+                    launchFailed("another player is open")
+                    return@runOnUiThread
+                }
+                NativeLog.add("Opening player (live=${request.optBoolean("live")})")
+                if (!request.optBoolean("live")) PlayerActivity.recentChannels = emptyList()
+                val intent = Intent(this@MainActivity, PlayerActivity::class.java).apply {
+                    putExtra(PlayerActivity.EXTRA_URL, url)
+                    putExtra(PlayerActivity.EXTRA_TITLE, request.optString("title"))
+                    putExtra(PlayerActivity.EXTRA_LIVE, request.optBoolean("live"))
+                    putExtra(PlayerActivity.EXTRA_START, request.optDouble("startPosition", 0.0))
+                    putExtra(PlayerActivity.EXTRA_HAS_NEXT, request.optBoolean("hasNext"))
+                }
+                try { startActivity(intent) } catch (_: Exception) {
+                    PlayerActivity.rejectLaunch()
+                    launchFailed("player could not open")
+                }
             }
-            runOnUiThread { startActivity(intent) }
         }
 
         /** Fetch provider data over this device's own connection (VPN included). */
@@ -875,15 +887,23 @@ class MainActivity : Activity() {
         fun playRecording(id: String) {
             val file = RecordingManager.filePath(applicationContext, id) ?: return
             val entry = RecordingManager.find(applicationContext, id)
-            if (PlayerActivity.isOpen) return
-            PlayerActivity.recentChannels = emptyList()
-            val intent = Intent(this@MainActivity, PlayerActivity::class.java).apply {
-                putExtra(PlayerActivity.EXTRA_URL, android.net.Uri.fromFile(file).toString())
-                putExtra(PlayerActivity.EXTRA_TITLE, entry?.optString("title") ?: "Recording")
-                putExtra(PlayerActivity.EXTRA_LIVE, false)
-                putExtra(PlayerActivity.EXTRA_START, 0.0)
+            runOnUiThread {
+                if (MultiViewActivity.isOpen || !PlayerActivity.reserveLaunch()) {
+                    launchFailed("another player is open")
+                    return@runOnUiThread
+                }
+                PlayerActivity.recentChannels = emptyList()
+                val intent = Intent(this@MainActivity, PlayerActivity::class.java).apply {
+                    putExtra(PlayerActivity.EXTRA_URL, android.net.Uri.fromFile(file).toString())
+                    putExtra(PlayerActivity.EXTRA_TITLE, entry?.optString("title") ?: "Recording")
+                    putExtra(PlayerActivity.EXTRA_LIVE, false)
+                    putExtra(PlayerActivity.EXTRA_START, 0.0)
+                }
+                try { startActivity(intent) } catch (_: Exception) {
+                    PlayerActivity.rejectLaunch()
+                    launchFailed("recording could not open")
+                }
             }
-            runOnUiThread { startActivity(intent) }
         }
 
     }

@@ -46,3 +46,14 @@ describe("return to where playback started", () => {
     expect(saved).toEqual([[300, 1000], [300, 1000]]);
   });
 });
+
+// The receiver check reproduces Android's injected-object requirement rather than a loose function mock.
+describe("channel launch recovery", () => {
+  test("older app cooldown delays a genuine press; new apps need no delay", async () => {
+    const { launchDelay } = await import("./native-launch");
+    expect(launchDelay(11300, 10000, 6000, true)).toBe(300);
+    expect(launchDelay(10000, 8000, 9000, true)).toBe(2100);
+    expect(launchDelay(10000, 10000, 10000, false)).toBe(0);
+    expect(launchDelay(20000, 10000, 10000, true)).toBe(0);
+  });
+});

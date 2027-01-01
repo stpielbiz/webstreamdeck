@@ -41,8 +41,10 @@ class MultiViewActivity : Activity() {
         private const val USER_AGENT = "TiviMate/4.7.0 (Linux; Android 9)"
         private const val START_STAGGER_MS = 1_200L
 
-        @Volatile
-        var isOpen = false
+        private val ownership = PlaybackOwnership()
+        val isOpen: Boolean get() = ownership.isOpen
+        fun reserveLaunch(): Boolean = ownership.reserve()
+        fun rejectLaunch() = ownership.rejectPending()
     }
 
     private inner class Screen(val title: String, val url: String, val slot: Int) {
@@ -164,7 +166,7 @@ class MultiViewActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        isOpen = true
+        ownership.attach(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         setContentView(root)
@@ -205,6 +207,7 @@ class MultiViewActivity : Activity() {
     override fun finish() {
         handler.removeCallbacksAndMessages(null)
         screens.forEach { it.stop() }
+        if (ownership.release(this)) PlayerActivity.listener?.onClosed()
         super.finish()
     }
 
@@ -270,8 +273,7 @@ class MultiViewActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         screens.forEach { it.player.release() }
-        isOpen = false
-        PlayerActivity.listener?.onClosed()
+        if (ownership.release(this)) PlayerActivity.listener?.onClosed()
         super.onDestroy()
     }
 }

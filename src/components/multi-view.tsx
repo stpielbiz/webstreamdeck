@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import type { CatalogItem } from "@/lib/iptv-types";
 import { useGetItems, useGetPlayback } from "@/lib/device-provider";
+import { launchNativeSession } from "@/lib/native-playback";
 import { hasNativePlayer } from "@/lib/external-player";
 import { isFavorite, useFavorites } from "@/lib/library-hooks";
 import { VideoPlayer } from "@/components/video-player";
@@ -104,9 +105,10 @@ export function MultiView({
         }),
       );
       if (hasNativePlayer() && window.StreamDeckNative?.playMulti) {
-        window.StreamDeckNative.playMulti(
-          JSON.stringify(resolved.map((s) => ({ url: s.directUrl ?? s.url, title: s.item.name }))),
-        );
+        if (!launchNativeSession({
+          url: "", title: "Multi-view", live: true, startPosition: 0,
+          multi: resolved.map((s) => ({ url: s.directUrl ?? s.url, title: s.item.name })),
+        })) throw new Error("A player is already opening.");
         onClose();
       } else {
         setScreens(resolved);

@@ -1,5 +1,7 @@
 # Roadmap
 
+- [done] Prevent fast channel changes from losing the next press; recover unconfirmed launches across TV playback and Multi-view, and protect newer player ownership. 141 web tests and 3 Kotlin ownership tests pass; browser simulation passes 15 switches plus rejected-launch recovery. Real Fire TV playback and the full APK build remain unverified; native changes need the next TV app release.
+
 - [done] Keep recent channels newest-first in Multi-view, Recent, and the playback Down bar; preserve order through rapid switches and searches. Three isolated browser checks and the regression suite pass; physical Fire TV verification remains device-only.
 
 - [done] Make TV loading screen-specific: Live TV loads only channels/guide, Movies and Shows load only themselves, Home and playback reuse saved data; background work waits for a 10-second remote pause, details fill in once a minute, and Home keeps its state during menu previews. Build and loading-rule regressions pass; physical Fire TV verification remains device-only.

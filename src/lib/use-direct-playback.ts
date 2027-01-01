@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { hasNativePlayer, sendRecentChannels } from "./external-player";
-import { launchNativeSession, activeSession } from "./native-playback";
+import { launchNativeSession, activeSession, recoverNativeSession } from "./native-playback";
 import { useGetMovie, useGetSeries, useGetPlayback } from "./device-provider";
 import { useSaveProgress } from "./library-hooks";
 import { useTouchRecent } from "./recent-channels";
@@ -30,7 +30,11 @@ export function useDirectPlayback(playlistId: string | null) {
 
   const run = useCallback((prepare: (trigger: HTMLElement | null, started: () => void) => Promise<void>) => {
     if (!hasNativePlayer()) return false;
-    if (!playlistId || pending.current || activeSession) return true;
+    recoverNativeSession();
+    if (!playlistId || pending.current || activeSession) {
+      toast.info("Playback is already starting or open. Please wait a moment.");
+      return true;
+    }
     pending.current = true;
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const notice = toast.loading("Starting playback…");

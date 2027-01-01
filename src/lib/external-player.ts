@@ -16,6 +16,8 @@ export interface NativePlayRequest {
 
 interface StreamDeckNativeBridge {
   play: (json: string) => void;
+  /** New app: accepted requests do not need a cooldown. */
+  immediatePlayback?: () => boolean;
   /** Multi-view: JSON array of {url, title}, up to four screens. */
   playMulti?: (json: string) => void;
   checkForUpdates?: () => void;
@@ -42,6 +44,7 @@ declare global {
     StreamDeckNative?: StreamDeckNativeBridge;
     __streamDeckProgress?: ((position: number, duration: number) => void) | undefined;
     __streamDeckEnded?: (() => void) | undefined;
+    __streamDeckLaunchFailed?: (() => void) | undefined;
     __streamDeckClosed?: (() => void) | undefined;
     /** The TV app came back to the front (e.g. after its player closed). */
     __streamDeckResumed?: (() => void) | undefined;
@@ -62,17 +65,10 @@ export function hasNativePlayer(): boolean {
   return typeof window !== "undefined" && typeof window.StreamDeckNative?.play === "function";
 }
 
-let lastLaunch: { url: string; at: number } | null = null;
-
-export function resetNativeLaunch(): void { lastLaunch = null; }
+export function resetNativeLaunch(): void { /* Session owns launch deduplication. */ }
 
 export function playNative(request: NativePlayRequest): boolean {
   if (!hasNativePlayer()) return false;
-  // Safety net: never relaunch the same stream within a few seconds. Repeated
-  // launches each open a provider connection and can lock up the device.
-  const now = Date.now();
-  if (lastLaunch && lastLaunch.url === request.url && now - lastLaunch.at < 8000) return true;
-  lastLaunch = { url: request.url, at: now };
   window.StreamDeckNative!.play(JSON.stringify(request));
   return true;
 }

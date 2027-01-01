@@ -67,8 +67,10 @@ class PlayerActivity : Activity() {
         @Volatile
         var listener: Listener? = null
 
-        @Volatile
-        var isOpen = false
+        private val ownership = PlaybackOwnership()
+        val isOpen: Boolean get() = ownership.isOpen
+        fun reserveLaunch(): Boolean = ownership.reserve()
+        fun rejectLaunch() = ownership.rejectPending()
 
         /** Recent channels for the bottom bar, set by the website via the bridge. */
         @Volatile
@@ -94,8 +96,7 @@ class PlayerActivity : Activity() {
         reportProgress()
         ended = true
         // Let the website open the next episode straight away.
-        isOpen = false
-        listener?.onEnded()
+        if (ownership.release(this)) listener?.onEnded()
         finish()
     }
     private var closedNotified = false
@@ -104,8 +105,7 @@ class PlayerActivity : Activity() {
     private fun notifyClosed() {
         if (closedNotified || ended) return
         closedNotified = true
-        isOpen = false
-        listener?.onClosed()
+        if (ownership.release(this)) listener?.onClosed()
     }
     private var candidates: MutableList<String> = mutableListOf()
     private var candidateIndex = 0
@@ -144,7 +144,7 @@ class PlayerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        isOpen = true
+        ownership.attach(this)
 
         val url = intent.getStringExtra(EXTRA_URL) ?: return finish()
         currentTitle = intent.getStringExtra(EXTRA_TITLE) ?: ""
@@ -593,11 +593,10 @@ class PlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
-        isOpen = false
         closing = true
         handler.removeCallbacksAndMessages(null)
         if (::player.isInitialized) player.release()
-        if (isFinishing) notifyClosed()
+        if (isFinishing) notifyClosed() else ownership.release(this)
         super.onDestroy()
     }
 }

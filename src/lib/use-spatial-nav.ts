@@ -34,8 +34,7 @@ export function useSpatialNav(options?: { onBack?: () => void; enabled?: boolean
     // has closed. Clear that layer instead of letting it swallow every press.
     const clearStalePlayerLayer = () => {
       const overlay = document.querySelector<HTMLElement>("[data-native-overlay]");
-      const isOpen = window.StreamDeckNative?.isPlayerOpen;
-      if (!overlay || !isOpen || isOpen()) return false;
+      if (!overlay || !window.StreamDeckNative?.isPlayerOpen || window.StreamDeckNative.isPlayerOpen()) return false;
       if (Date.now() - Number(overlay.dataset["startedAt"] ?? 0) < 2500) return false;
       const back = overlay.closest<HTMLElement>('[role="dialog"]')?.querySelector<HTMLElement>("[data-dialog-back]");
       debugLog("keys", "Cleared a leftover player layer", { hasBack: !!back });
