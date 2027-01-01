@@ -1,0 +1,73 @@
+{
+  "manifestVersion": 1,
+  "sdkVersion": "1.4.1",
+  "workflowId": "renewal-reminders",
+  "description": "Emails each account a renewal notice shortly before its Jolzplay access runs out.",
+  "workflowVersion": "v1",
+  "triggers": [
+    {
+      "id": "renewal-reminders-daily",
+      "schedule": {
+        "cadence": {
+          "daily": {
+            "hours": [
+              15
+            ]
+          }
+        },
+        "timeZone": "UTC",
+        "enabled": true,
+        "overlapPolicy": "skip",
+        "input": {}
+      }
+    }
+  ],
+  "graph": {
+    "source": "inferred",
+    "scope": "handler",
+    "complete": true,
+    "nodes": [
+      {
+        "id": "node-0",
+        "label": "Find accounts to remind",
+        "step": {
+          "stepId": "find-due-accounts",
+          "description": "Finds the accounts whose access runs out soon.\n- Takes accounts that expire within the number of days set in Admin (7 by default).\n- Skips accounts that never expire and accounts already expired.\n- Skips accounts already reminded for that expiry date.\n- Finds nobody when renewal emails are switched off in Admin.\n- Stops at 200 accounts per day.",
+          "executionPolicy": {
+            "maxAttempts": 1,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_EXPONENTIAL",
+            "retryBaseMs": 500,
+            "hasCustomShouldRetry": false
+          }
+        }
+      },
+      {
+        "id": "node-1",
+        "label": "Renewal emails",
+        "loop": {
+          "groupId": "renewal-emails",
+          "step": {
+            "stepIdTemplate": "email-{account.userId}",
+            "description": "Emails one account its renewal notice and records that it was sent.\n- Accounts paying by card are told the date their card is charged.\n- Other accounts get the expiry date, the price and a link to pay.\n- Sends nothing if the account was renewed in the meantime.",
+            "executionPolicy": {
+              "maxAttempts": 1,
+              "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_EXPONENTIAL",
+              "retryBaseMs": 500,
+              "hasCustomShouldRetry": false
+            }
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "node-0",
+        "target": "node-1",
+        "order": {}
+      }
+    ],
+    "diagnostics": []
+  },
+  "current": true,
+  "routePath": "/api/workflows"
+}
