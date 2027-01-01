@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { createProgressSessionGuard, saveWithProgressSession } from "./progress-session";
+import { updateProgressCache, type ProgressUpdate } from "./progress-cache";
 
 import {
   clearProgress,
@@ -89,19 +90,9 @@ export function useSaveProgress() {
   const queryClient = useQueryClient();
   const save = useServerFn(saveProgress);
   return useCallback(
-    async (input: {
-      playlistId: string;
-      itemKind: "movie" | "episode";
-      itemId: string;
-      seriesId?: string | null;
-      season?: number | null;
-      episode?: number | null;
-      title: string;
-      posterUrl?: string | null;
-      positionSeconds: number;
-      durationSeconds?: number | null;
-      external?: boolean;
-    }) => {
+    async (input: ProgressUpdate) => {
+      // Home may open before this network save finishes. Update its shared list first.
+      updateProgressCache(queryClient, input);
       // Retry a few times (e.g. while sign-in renews) instead of dropping it.
       for (let attempt = 0; attempt < 3; attempt++) {
         try {

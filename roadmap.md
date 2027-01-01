@@ -1,5 +1,7 @@
 # Roadmap
 
+- [done] Show the latest movie/episode stop position on Home immediately: progress updates the shared list before the network save, so returning from playback does not flash the old percentage. 145 web tests pass; real Fire TV playback remains device-only.
+
 - [done] Prevent fast channel changes from losing the next press; recover unconfirmed launches across TV playback and Multi-view, and protect newer player ownership. 141 web tests and 3 Kotlin ownership tests pass; browser simulation passes 15 switches plus rejected-launch recovery. Real Fire TV playback and the full APK build remain unverified; native changes need the next TV app release.
 
 - [done] Keep recent channels newest-first in Multi-view, Recent, and the playback Down bar; preserve order through rapid switches and searches. Three isolated browser checks and the regression suite pass; physical Fire TV verification remains device-only.
