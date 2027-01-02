@@ -14,3 +14,4 @@ These rules apply to `native-app/` (the Fire TV app). Read `AGENTS.md` at the pr
 - The native "No connection" screen owns the remote while shown (nothing hands focus to the WebView), offers Try again / Restart app / Network settings, and is decided by `OfflineDecision` from the system signal plus a real request to the site (`NetworkStatus.canReachApp`) — the system signal alone was wrong at times and left users on an unusable screen.
 
 - Play requests reserve ownership on acceptance, never silently drop a request for a cooldown; report failures through `__streamDeckLaunchFailed`. Instance-owned status prevents late destruction clearing newer playback; `immediatePlayback()` advertises compatibility to the shared site controller.
+- The Home screen image (`banner`, `ic_launcher`) is declared on both the application and the launcher activity, with a default-density `drawable/banner.png` beside the xhdpi one — Fire TV dropped the picture after an in-place update.

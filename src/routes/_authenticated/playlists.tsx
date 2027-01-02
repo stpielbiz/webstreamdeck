@@ -117,7 +117,7 @@ function PlaylistsPage() {
     };
     id = window.requestAnimationFrame(attempt);
     return () => window.cancelAnimationFrame(id);
-  }, [step, playlists.length]);
+  }, [step, playlists.length, activeId]);
 
   // Own arrow-key handling: predictable grid on the list, linear order on other steps.
   useEffect(() => {
@@ -136,7 +136,8 @@ function PlaylistsPage() {
         const pos = (el: HTMLElement) => ({ row: Number(el.dataset['plRow']), col: Number(el.dataset['plCol']) });
         const cur = active && buttons.includes(active) ? pos(active) : null;
         let next: HTMLElement | undefined;
-        if (!cur) next = buttons[0];
+        // Selection lost (list reloaded, playlist removed): land on the usual starting button.
+        if (!cur) next = scope.querySelector<HTMLElement>("[data-pl-row='0'][data-pl-col='1']") ?? buttons[0];
         else if (dir === "left" || dir === "right") {
           const same = buttons.filter((b) => pos(b).row === cur.row).sort((a, b) => pos(a).col - pos(b).col);
           const i = same.indexOf(active!);
@@ -152,6 +153,7 @@ function PlaylistsPage() {
         }
         next?.focus();
         next?.scrollIntoView({ block: "nearest" });
+        debugLog("keys", `Playlists ${dir}`, { from: cur ? `${cur.row}:${cur.col}` : "none", to: next ? `${next.dataset['plRow']}:${next.dataset['plCol']}` : "none" });
         return;
       }
       const items = Array.from(scope.querySelectorAll<HTMLElement>("[data-pl-item]:not([disabled])"));
@@ -253,12 +255,12 @@ function PlaylistsPage() {
                   </p>
                 </div>
                 <div className="flex gap-2">
-                  {playlist.id !== activeId && <Button size="sm" data-pl-row={index} data-pl-col={0} onClick={() => { setActiveId(playlist.id); toast.success(`Now using ${playlist.name}`); }}>Use</Button>}
-                  <Button size="sm" variant="outline" data-pl-row={index} data-pl-col={0.5} onClick={() => void runTest(playlist.id)}>
+                  {playlist.id !== activeId && <Button size="sm" data-tv-focus data-pl-row={index} data-pl-col={0} onClick={() => { setActiveId(playlist.id); toast.success(`Now using ${playlist.name}`); }}>Use</Button>}
+                  <Button size="sm" variant="outline" data-tv-focus data-pl-row={index} data-pl-col={0.5} onClick={() => void runTest(playlist.id)}>
                     {tests[playlist.id] === "running" ? <><Loader2 className="size-4 animate-spin" /> Testing…</> : <><Wifi className="size-4" /> Test</>}
                   </Button>
-                  <Button size="sm" variant="outline" data-pl-row={index} data-pl-col={1} onClick={() => startEdit(playlist)}><Pencil className="size-4" /> Edit</Button>
-                  <Button size="sm" variant="outline" data-pl-row={index} data-pl-col={2} onClick={() => { setDeleting(playlist); setStep("delete"); }}><Trash2 className="size-4 text-destructive" /> Delete</Button>
+                  <Button size="sm" variant="outline" data-tv-focus data-pl-row={index} data-pl-col={1} onClick={() => startEdit(playlist)}><Pencil className="size-4" /> Edit</Button>
+                  <Button size="sm" variant="outline" data-tv-focus data-pl-row={index} data-pl-col={2} onClick={() => { setDeleting(playlist); setStep("delete"); }}><Trash2 className="size-4 text-destructive" /> Delete</Button>
                 </div>
                 {(() => {
                   const t = tests[playlist.id];
@@ -273,7 +275,7 @@ function PlaylistsPage() {
               </div>
             ))}
           </div>
-          <Button size="lg" data-pl-add data-pl-row={playlists.length} data-pl-col={1} onClick={startAdd} className="w-full sm:w-auto"><Plus className="size-4" /> Add a source</Button>
+          <Button size="lg" data-pl-add data-tv-focus data-pl-row={playlists.length} data-pl-col={1} onClick={startAdd} className="w-full sm:w-auto"><Plus className="size-4" /> Add a source</Button>
         </>
       )}
 
